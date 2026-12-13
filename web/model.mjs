@@ -1,0 +1,223 @@
+import { symbols } from './symbols.mjs';
+
+export const emptyFigure = () => ({ version: 2, devices: [], wires: [], notes: [], junctions: [] });
+export const pointKey = ([x, y]) => `${x},${y}`;
+export const wireKey = ([a, b]) => `${pointKey(a)}:${pointKey(b)}`;
+export const equal = (a, b) => a[0] === b[0] && a[1] === b[1];
+export const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
+const compare = (a, b) => a[0] - b[0] || a[1] - b[1];
+const segment = (a, b) => compare(a, b) <= 0 ? [a, b] : [b, a];
+const modulo = (n, d) => (n % d + d) % d;
+
+export function orient([x, y], rotation, flipped) {
+  if (flipped) x = -x;
+  for (let turn = 0; turn < modulo(rotation, 4); turn++) [x, y] = [y, -x];
+  return [x, y];
+}
+
+export const transform = (item, point) => add(item.at, orient(point, item.rotation, item.flipped));
+export const pins = device => symbols[device.kind].pins.map(p => transform(device, p));
+const allPins = figure => figure.devices.flatMap(pins);
+
+export function onSegment([x, y], [[ax, ay], [bx, by]]) {
+  return (x === ax && x === bx && y >= Math.min(ay, by) && y <= Math.max(ay, by)) ||
+    (y === ay && y === by && x >= Math.min(ax, bx) && x <= Math.max(ax, bx));
+}
+
+export function elbow(a, b, horizontal = true) {
+  return a[0] === b[0] || a[1] === b[1] ? [a, b] : [a, horizontal ? [b[0], a[1]] : [a[0], b[1]], b];
+}
+
+function splitAt(figure, point) {
+  figure.wires = figure.wires.flatMap(([a, b]) => !equal(point, a) && !equal(point, b) && onSegment(point, [a, b])
+    ? [segment(a, point), segment(point, b)] : [[a, b]]);
+}
+
+export function addWire(figure, route) {
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1], b = route[i];
+    if (equal(a, b)) continue;
+    if (a[0] !== b[0] && a[1] !== b[1]) throw new Error('Wire segments must be horizontal or vertical.');
+    const edge = segment(a, b);
+    const vertices = [a, b, ...allPins(figure), ...figure.junctions, ...figure.wires.flat()];
+    const stops = [...new Map(vertices.filter(p => onSegment(p, edge)).map(p => [pointKey(p), p])).values()].sort(compare);
+    for (const point of stops) splitAt(figure, point);
+    const updated = new Map(figure.wires.map(wire => [wireKey(wire), wire]));
+    for (let j = 1; j < stops.length; j++) {
+      const wire = [stops[j - 1], stops[j]];
+      updated.set(wireKey(wire), wire);
+    }
+    figure.wires = [...updated.values()];
+  }
+}
+
+export function addDevice(figure, device) {
+  figure.devices.push(device);
+  for (const point of pins(device)) splitAt(figure, point);
+}
+
+export function junctionPoints(figure) {
+  const counts = new Map();
+  for (const point of [...figure.wires.flat(), ...allPins(figure)]) {
+    const k = pointKey(point);
+    const count = counts.get(k)?.count ?? 0;
+    counts.set(k, { point, count: count + 1 });
+  }
+  const marked = new Map(figure.junctions.map(p => [pointKey(p), p]));
+  for (const { point, count } of counts.values()) if (count >= 3) marked.set(pointKey(point), point);
+  return [...marked.values()];
+}
+
+export function connectionAt(figure, point) {
+  return allPins(figure).some(p => equal(p, point)) || figure.junctions.some(p => equal(p, point)) ||
+    figure.wires.some(wire => onSegment(point, wire));
+}
+
+export function toggleJunction(figure, point) {
+  const marked = figure.junctions.findIndex(p => equal(p, point));
+  if (marked < 0) {
+    if (connectionAt(figure, point) && !junctionPoints(figure).some(p => equal(p, point))) {
+      figure.junctions.push(point);
+      splitAt(figure, point);
+    }
+    return;
+  }
+  figure.junctions.splice(marked, 1);
+  if (allPins(figure).some(p => equal(p, point))) return;
+  const touching = figure.wires.filter(wire => wire.some(p => equal(p, point)));
+  const neighbors = touching.map(([a, b]) => equal(a, point) ? b : a);
+  const horizontal = neighbors.filter(p => p[1] === point[1]);
+  const vertical = neighbors.filter(p => p[0] === point[0]);
+  if (![2, 4].includes(touching.length) || ![0, 2].includes(horizontal.length) || ![0, 2].includes(vertical.length)) return;
+  figure.wires = figure.wires.filter(wire => !touching.includes(wire));
+  for (const axis of [horizontal, vertical]) if (axis.length) figure.wires.push(segment(...axis));
+}
+
+export function replaceDevice(figure, index, updated) {
+  const before = pins(figure.devices[index]);
+  const after = pins(updated);
+  const moved = new Map(before.map((p, i) => [pointKey(p), after[i]]));
+  const ends = new Map();
+  for (const p of figure.wires.flat()) ends.set(pointKey(p), (ends.get(pointKey(p)) ?? 0) + 1);
+  const stationaryPins = figure.devices.filter((_, i) => i !== index).flatMap(pins);
+  const fixed = new Set([...stationaryPins, ...figure.junctions].map(pointKey));
+  for (const [k, degree] of ends) if (degree > 1) fixed.add(k);
+  const reroute = [];
+  figure.devices[index] = updated;
+  figure.wires = figure.wires.filter(([a, b]) => {
+    const from = fixed.has(pointKey(a)) ? a : moved.get(pointKey(a)) ?? a;
+    const to = fixed.has(pointKey(b)) ? b : moved.get(pointKey(b)) ?? b;
+    if (equal(from, a) && equal(to, b)) return true;
+    reroute.push(elbow(from, to, (a[1] === b[1]) === equal(from, a)));
+    return false;
+  });
+  before.forEach((p, i) => {
+    if (!equal(p, after[i]) && fixed.has(pointKey(p))) reroute.push(elbow(p, after[i]));
+  });
+  for (const path of reroute) addWire(figure, path);
+  for (const p of after) splitAt(figure, p);
+}
+
+export function moveGroup(figure, selection, delta) {
+  const deviceIndices = new Set(selection.filter(r => r.kind === 'device').map(r => r.index));
+  const wireIndices = new Set(selection.filter(r => r.kind === 'wire').map(r => r.index));
+  const movingWires = figure.wires.filter((_, i) => wireIndices.has(i));
+  const moving = new Map([...movingWires.flat(), ...[...deviceIndices].flatMap(i => pins(figure.devices[i]))]
+    .map(p => [pointKey(p), p]));
+  const stationary = figure.wires.filter((_, i) => !wireIndices.has(i));
+  const fixedPins = figure.devices.filter((_, i) => !deviceIndices.has(i)).flatMap(pins);
+  const stationaryEnds = new Set(stationary.flat().map(pointKey));
+  const fixed = new Set([...fixedPins, ...figure.junctions.filter(p => stationaryEnds.has(pointKey(p)))].map(pointKey));
+  const mapped = p => moving.has(pointKey(p)) && !fixed.has(pointKey(p)) ? add(p, delta) : p;
+  figure.junctions = figure.junctions.map(mapped);
+  for (const { kind, index } of selection) {
+    if (kind === 'device') figure.devices[index].at = add(figure.devices[index].at, delta);
+    if (kind === 'device-label') figure.devices[index].label_shift = add(figure.devices[index].label_shift, delta);
+    if (kind === 'note') figure.notes[index].at = add(figure.notes[index].at, delta);
+  }
+  const elbows = [...moving].filter(([k]) => fixed.has(k)).map(([, p]) => elbow(p, add(p, delta)));
+  figure.wires = stationary.filter(([a, b]) => {
+    const from = mapped(a), to = mapped(b);
+    if (equal(from, a) && equal(to, b)) return true;
+    elbows.push(elbow(from, to, (a[1] === b[1]) === equal(from, a)));
+    return false;
+  });
+  const targets = movingWires.map(wire => wire.map(p => add(p, delta)));
+  for (const route of [...elbows, ...targets]) addWire(figure, route);
+  for (const index of deviceIndices) for (const point of pins(figure.devices[index])) splitAt(figure, point);
+  return selection.filter(ref => ref.kind !== 'wire').concat(figure.wires.flatMap((wire, index) =>
+    targets.some(target => wire.every(p => onSegment(p, target))) ? [{ kind: 'wire', index }] : []));
+}
+
+export function newDevice(figure, kind, at, rotation = 0, flipped = false) {
+  const { prefix, defaultLabel } = symbols[kind];
+  const used = new Set(figure.devices.map(device => device.text));
+  let i = 1;
+  while (prefix && [prefix + i, `${prefix}_${i}`, `${prefix}_{${i}}`].some(label => used.has(label))) i++;
+  return { kind, at, text: prefix ? `${prefix}_${i}` : defaultLabel, style: 'simple', rotation, flipped, label_shift: [0, 0] };
+}
+
+function validatePoint(value) {
+  if (!Array.isArray(value) || value.length !== 2 || value.some(i => !Number.isSafeInteger(i))) throw new Error('Invalid grid point.');
+  return value;
+}
+
+export function readFigure(raw) {
+  const data = JSON.parse(raw);
+  if (!data || ![1, 2].includes(data.version)) throw new Error('Unsupported HekSchem project format.');
+  const figure = emptyFigure();
+  const label = item => {
+    const { math, ...rest } = item;
+    const style = data.version === 1 ? (math ? 'latex' : 'plain') : item.style;
+    if (typeof item.text !== 'string' || !['latex', 'plain', 'simple'].includes(style) ||
+      !Number.isSafeInteger(item.rotation) || typeof item.flipped !== 'boolean') throw new Error('Invalid label or orientation.');
+    return { ...rest, style, at: validatePoint(item.at) };
+  };
+  figure.devices = data.devices.map(item => {
+    if (!Object.hasOwn(symbols, item.kind)) throw new Error(`Unknown symbol ${item.kind}.`);
+    return { ...label(item), label_shift: validatePoint(item.label_shift) };
+  });
+  figure.notes = data.notes.map(item => {
+    if (typeof item.arrow !== 'boolean') throw new Error('Invalid annotation.');
+    return label(item);
+  });
+  figure.wires = data.wires.map(([a, b]) => {
+    validatePoint(a);
+    validatePoint(b);
+    if (equal(a, b) || (a[0] !== b[0] && a[1] !== b[1])) throw new Error('Invalid wire segment.');
+    return segment(a, b);
+  });
+  figure.junctions = data.junctions.map(validatePoint);
+  return figure;
+}
+
+export function deviceLabel(device) {
+  const { kind, rotation, flipped } = device;
+  const base = add(device.at, device.label_shift);
+  if (kind === 'port') return { at: add(base, [0, -.492]), anchor: 's' };
+  const points = symbols[kind].shapes.flatMap(shape => shape.points.map(p => orient(p, rotation, flipped)));
+  const xs = points.map(p => p[0]);
+  const midpoint = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const top = Math.min(...points.map(p => p[1]));
+  const upper = symbols[kind].pins.map(p => orient(p, rotation, flipped)).filter(p => p[1] === top).map(p => p[0]);
+  if (!upper.length) return { at: add(base, [midpoint, top - .34]), anchor: 's' };
+  const left = Math.min(...upper), right = Math.max(...upper);
+  const transistor = /^(nmos|pmos|npn|pnp)/.test(kind);
+  const y = top - .34 + (transistor && top <= -1.5 ? (rotation % 2 === 0 ? 1.2 : .95) : 0);
+  return (left + right) / 2 < midpoint || (left === midpoint && flipped)
+    ? { at: add(base, [left - .34, y]), anchor: 'se' }
+    : { at: add(base, [right + .34, y]), anchor: 'sw' };
+}
+
+export function noteLabel(note) {
+  if (!note.arrow) return { at: note.at, anchor: 'center' };
+  const index = modulo(note.rotation + (note.flipped ? 2 : 0), 4);
+  return { at: transform(note, [.64, 0]), anchor: ['w', 's', 'e', 'n'][index] };
+}
+
+export function arrowShapes(note) {
+  if (!note.arrow) return [];
+  const place = p => add(note.at, orient(p, note.rotation, false));
+  return [{ points: [[0, -.65], [0, .37]].map(place) },
+    { points: [[-.16, .24], [0, .66], [.16, .24]].map(place), fill: true }];
+}

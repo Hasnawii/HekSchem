@@ -1149,7 +1149,7 @@ class Editor:
         self.refresh_inspector(selected)
         dirty = " *" if self.figure != self.saved else ""
         name = self.file.stem if self.file else self.name
-        self.root.title(f"Analog Figures — {name}{dirty}")
+        self.root.title(f"HekSchem — {name}{dirty}")
         self.draw()
 
     @property

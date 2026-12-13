@@ -1,0 +1,99 @@
+import { arrowShapes, deviceLabel, junctionPoints, noteLabel, transform } from './model.mjs';
+import { symbols } from './symbols.mjs';
+
+const mathSymbols = Object.fromEntries('alpha beta gamma delta Delta epsilon theta lambda mu pi rho sigma tau phi omega Omega pm times cdot rightarrow'
+  .split(' ').map((name, i) => [name, [...'αβγδΔεθλμπρστφωΩ±×·→'][i]]));
+const escapeText = { '\\': '\\textbackslash{}', '{': '\\{', '}': '\\}', '&': '\\&', '%': '\\%',
+  '$': '\\$', '#': '\\#', '_': '\\_', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}',
+  'µ': '\\ensuremath{\\mu}', 'μ': '\\ensuremath{\\mu}', 'Ω': '\\ensuremath{\\Omega}' };
+const greek = Object.fromEntries(Object.entries(mathSymbols).map(([name, value]) => [value, `\\${name}{}`]));
+const units = '(Hz|[ACFHSVWmgsΩ])(?![A-Za-z])';
+const compact = new RegExp(`\\\\mu${units}`, 'g');
+const asciiMicro = new RegExp(`(?<=\\d)\\s*(?:u|[µμ]|\\\\mu\\s*)${units}`, 'g');
+
+function normalizeSimple(text) {
+  return text.replace(asciiMicro, '\u202fµ$1').replace(compact, 'µ$1');
+}
+
+function micro(unit) {
+  if (unit === 'Ω') return '\\mu\\Omega{}';
+  return unit ? `\\mu\\mathrm{${unit}}` : '\\mu{}';
+}
+
+function normalizeLatex(text) {
+  return text.replace(compact, (_, unit) => micro(unit)).replace(/[µμ]/g, () => '\\mu{}');
+}
+
+function splitScripts(text, pattern) {
+  const runs = [];
+  let end = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (match.index > end) runs.push([text.slice(end, match.index), 0]);
+    const script = match[2] ?? match[3];
+    if (script) runs.push([script, match[1] === '_' ? 1 : -1]);
+    end = match.index + match[0].length;
+  }
+  if (end < text.length) runs.push([text.slice(end), 0]);
+  return runs;
+}
+
+const simpleScripts = /([_^])(?:\{([^{}]+)\}|([\p{L}\p{N}]+))/gu;
+
+export function previewRuns(text, style) {
+  if (style === 'plain') return text ? [[text, 0]] : [];
+  if (style === 'simple') return splitScripts(normalizeSimple(text).replace(/\s*=\s*/g, ' = '), simpleScripts);
+  const normalized = normalizeLatex(text).replace(/\\([A-Za-z]+)/g, (all, name) => mathSymbols[name] ?? all)
+    .replace(/\\(?:mathrm|text|mathit|mathbf)\{([^{}]*)\}/g, '$1').replace(/\\[,;: ]/g, ' ')
+    .replace(/\s*=\s*/g, ' = ');
+  return splitScripts(normalized, /([_^])(?:\{([^{}]*)\}|([^{}]))/g)
+    .map(([value, shift]) => [value.replace(/[{}]/g, ''), shift]);
+}
+
+export function labelTex(text, style) {
+  if (style === 'plain') return [...text].map(c => escapeText[c] ?? c).join('');
+  if (style === 'latex') return `\\(${normalizeLatex(text)}\\)`;
+  const seen = new Set();
+  const parts = splitScripts(normalizeSimple(text).replace(/\s*=\s*/g, '='), simpleScripts).map(([value, shift]) => {
+    const tokens = value.match(/[µμ](?:[A-Za-z]+|Ω)?|[A-Za-z]+|\s+|./g) ?? [];
+    const output = tokens.map(token => {
+      if (/^\s+$/.test(token)) return token.includes('\u202f') ? '\\,' : '\\ ';
+      if (/^[µμ]/.test(token)) return micro(token.slice(1));
+      if (/^[A-Za-z]+$/.test(token) && (shift || token.length > 1)) return `\\mathrm{${token}}`;
+      return [...token].map(c => greek[c] ?? escapeText[c] ?? c).join('');
+    }).join('');
+    if (!shift) {
+      seen.clear();
+      return output;
+    }
+    const duplicate = seen.has(shift);
+    if (duplicate) seen.clear();
+    seen.add(shift);
+    return `${duplicate ? '{}' : ''}${shift === 1 ? '_' : '^'}{${output}}`;
+  });
+  return `\\(${parts.join('')}\\)`;
+}
+
+export function exportTex(figure) {
+  const coord = ([x, y]) => `(${x.toFixed(4)},${(-y || 0).toFixed(4)})`;
+  const path = ({ points, fill }) => `  \\${fill ? 'fill' : 'draw'} ${points.map(coord).join(' -- ')}${fill ? ' -- cycle' : ''};`;
+  const anchors = { s: 'south', se: 'south east', sw: 'south west', e: 'east', w: 'west', n: 'north', center: 'center' };
+  const label = ({ at, anchor }, item) =>
+    `  \\node[anchor=${anchors[anchor]},inner sep=0pt] at ${coord(at)} {${labelTex(item.text, item.style)}};`;
+  const lines = [String.raw`\documentclass[10pt,border=2pt]{standalone}`, String.raw`\usepackage{circuitikz}`,
+    String.raw`\begin{document}`, String.raw`\begin{circuitikz}[x=2.5mm,y=2.5mm,line width=0.55pt,line cap=round,line join=round]`,
+    String.raw`\fontsize{9}{11}\selectfont`, '  % Explicit wire segments'];
+  for (const points of figure.wires) lines.push(path({ points }));
+  for (const device of figure.devices) {
+    lines.push(`  % ${device.kind}`);
+    if (device.kind === 'port') lines.push(`  \\draw[fill=white] ${coord(device.at)} circle[radius=0.38mm];`);
+    for (const shape of symbols[device.kind].shapes) lines.push(path({ ...shape, points: shape.points.map(p => transform(device, p)) }));
+    if (device.text) lines.push(label(deviceLabel(device), device));
+  }
+  for (const p of junctionPoints(figure)) lines.push(`  \\fill ${coord(p)} circle[radius=0.45mm];`);
+  for (const note of figure.notes) {
+    for (const shape of arrowShapes(note)) lines.push(path(shape));
+    if (note.text) lines.push(label(noteLabel(note), note));
+  }
+  if (lines.length === 6) lines.push(String.raw`  \path (0,0) rectangle (1,1);`);
+  return lines.concat([String.raw`\end{circuitikz}`, String.raw`\end{document}`, '']).join('\n');
+}

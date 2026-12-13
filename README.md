@@ -1,8 +1,20 @@
-# Analog Figures
+# HekSchem
 
-Analog Figures is a desktop schematic editor for papers and presentations. It uses Python 3.10+ and Tkinter. It saves editable projects as JSON and exports standalone CircuiTikZ, cropped vector PDFs, and 600 dpi PNG images.
+HekSchem is an editor for drawing publication-ready circuit schematics. The browser and desktop editors share an editable JSON project format.
 
-## Start the editor
+## Browser editor
+
+The browser editor lives in `web/`. To open it locally, run this command from the project folder, then visit [the local editor](http://127.0.0.1:8765/).
+
+```sh
+python -m http.server 8765 --bind 127.0.0.1 --directory web
+```
+
+Start with a blank canvas, place symbols from the library, and wire their pins with **Wire**. The browser editor supports label editing, box selection, Ctrl-click selection, move, flip, rotate, undo, redo, and an 85 mm paper preview. **Open** reads desktop project files. **Save** downloads an editable JSON project. The **Export** menu downloads SVG, PNG, and standalone CircuiTikZ. All editing and exports run on your device.
+
+The repository includes a GitHub Pages workflow that publishes `web/`. In the repository’s Pages settings, select **GitHub Actions** as the source and run **Publish HekSchem**.
+
+## Desktop editor
 
 Run this from the project folder:
 
@@ -43,6 +55,7 @@ PNG exports the cropped paper view at 600 dpi on white. It uses the same label r
 
 ```sh
 python -B -m unittest discover -s tests -v
+node --test tests/web-model.test.mjs
 ```
 
 The tests cover labels, junctions, selection, moves, project serialization, and figure export.
