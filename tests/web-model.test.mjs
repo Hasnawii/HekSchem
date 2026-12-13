@@ -1,18 +1,51 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { symbols } from '../web/symbols.js';
-import { addDevice, addWire, emptyFigure, junctionPoints, moveGroup, newDevice, pins, readFigure, replaceDevice, toggleJunction } from '../web/model.js';
+import { symbols, symbolGroups } from '../web/symbols.js';
+import { schematicFonts } from '../web/fonts.js';
+import { addDevice, addWire, copySelection, deleteSelection, emptyFigure, junctionPoints, moveGroup, newDevice,
+  pasteSelection, pins, readFigure, replaceDevice, toggleJunction } from '../web/model.js';
+import { exportFigure } from '../web/export.js';
 import { exportTex, labelTex, previewRuns } from '../web/format.js';
+
+test('each symbol appears in exactly one library group', () => {
+  assert.deepEqual(symbolGroups.flatMap(([, kinds]) => kinds).sort(), Object.keys(symbols).sort());
+});
+
+test('single cells and two-cell batteries use distinct symbols and share label numbering', () => {
+  const plateWidths = kind => symbols[kind].shapes.flatMap(({ points: [[x1, y1], [x2, y2]] }) =>
+    y1 === y2 ? [Math.abs(x2 - x1)] : []);
+  const [long, short] = plateWidths('cell');
+  assert(long > short && short > 0);
+  assert.deepEqual(plateWidths('cell'), [long, short]);
+  assert.deepEqual(plateWidths('battery'), [long, short, long, short]);
+  const figure = emptyFigure();
+  addDevice(figure, newDevice(figure, 'cell', [0, 0]));
+  addDevice(figure, newDevice(figure, 'battery', [6, 0]));
+  assert.deepEqual(readFigure(JSON.stringify(figure)), figure);
+  assert.deepEqual(figure.devices.map(({ text }) => text), ['BT_1', 'BT_2']);
+});
 
 test('each device pin makes a junction when placed on an existing wire', () => {
   for (const kind of Object.keys(symbols)) {
-    const figure = emptyFigure();
-    const device = newDevice(figure, kind, [0, 0]);
-    const [x, y] = pins(device)[0];
-    addWire(figure, [[x - 1, y], [x + 1, y]]);
-    addDevice(figure, device);
-    assert.deepEqual(junctionPoints(figure), [[x, y]], kind);
-    assert.match(exportTex(figure), /circle\[radius=0\.45mm\]/);
+    const device = newDevice(emptyFigure(), kind, [0, 0]);
+    for (const [x, y] of pins(device)) {
+      const figure = emptyFigure();
+      addWire(figure, [[x - 1, y], [x + 1, y]]);
+      addDevice(figure, device);
+      assert.deepEqual(junctionPoints(figure), [[x, y]], kind);
+      assert.match(exportTex(figure), /circle\[radius=0\.45mm\]/);
+    }
+  }
+});
+
+test('visible leads end at every wired pin', () => {
+  for (const [kind, symbol] of Object.entries(symbols)) {
+    if (kind === 'port') continue;
+    for (const [x, y] of symbol.pins) {
+      assert(symbol.shapes.some(({ points, fill }) => !fill &&
+        [points[0], points.at(-1)].some(([px, py]) => px === x && py === y)), `${kind} pin ${x},${y}`);
+    }
   }
 });
 
@@ -54,4 +87,115 @@ test('simple and legacy LaTeX labels render microamp units', () => {
   assert.deepEqual(previewRuns('I_BIAS = 100 uA', 'simple'), [['I', 0], ['BIAS', 1], [' = 100\u202fµA', 0]]);
   assert.equal(labelTex('I_BIAS = 100 uA', 'simple'), String.raw`\(I_{\mathrm{BIAS}}=100\,\mu\mathrm{A}\)`);
   assert.equal(labelTex(String.raw`100\,\muA`, 'latex'), String.raw`\(100\,\mu\mathrm{A}\)`);
+});
+
+test('plain text, simple notation, and braced LaTeX have distinct label rules', () => {
+  assert.deepEqual(previewRuns('C_1', 'plain'), [['C_1', 0]]);
+  assert.deepEqual(previewRuns('C_1', 'simple'), [['C', 0], ['1', 1]]);
+  assert.deepEqual(previewRuns(String.raw`V_{\mathrm{OUT}}^2`, 'latex'), [['V', 0], ['OUT', 1], ['2', -1]]);
+  assert.equal(labelTex('C_1', 'plain'), String.raw`C\_1`);
+  assert.equal(labelTex('C_1', 'simple'), String.raw`\(C_{1}\)`);
+});
+
+test('copy and paste keep a selected device, wires, annotation, and manual junction together', () => {
+  const original = emptyFigure();
+  addDevice(original, newDevice(original, 'resistor', [0, 0]));
+  addDevice(original, newDevice(original, 'ground', [8, 4]));
+  addWire(original, [[2, 0], [8, 0]]);
+  addWire(original, [[5, -3], [5, 3]]);
+  toggleJunction(original, [5, 0]);
+  original.notes.push({ at: [3, -2], text: 'I_OUT', style: 'simple', arrow: true, rotation: 0, flipped: false });
+  const selected = [{ kind: 'device', index: 0 }, { kind: 'note', index: 0 },
+    ...original.wires.map((_, index) => ({ kind: 'wire', index }))];
+  const copied = readFigure(JSON.stringify(copySelection(original, selected)));
+  assert.deepEqual(copied.devices.map(device => device.kind), ['resistor']);
+  assert.deepEqual(copied.junctions, [[5, 0]]);
+
+  const target = emptyFigure();
+  addDevice(target, newDevice(target, 'capacitor', [10, 10]));
+  const pasted = pasteSelection(target, copied, [10, 10]);
+  assert.deepEqual(target.devices[1].at, [11, 11]);
+  assert.deepEqual(target.notes[0].at, [14, 9]);
+  assert.equal(target.notes[0].arrow, true);
+  assert.deepEqual(junctionPoints(target), [[16, 11]]);
+  assert.equal(pasted.length, 6);
+  assert(target.wires.some(wire => wire.some(([x, y]) => x === 13 && y === 11)));
+  assert.deepEqual(original.devices[0].at, [0, 0]);
+});
+
+test('copying only a device label pastes an independent annotation', () => {
+  const figure = emptyFigure();
+  addDevice(figure, newDevice(figure, 'capacitor', [0, 0]));
+  const copied = readFigure(JSON.stringify(copySelection(figure, [{ kind: 'device-label', index: 0 }])));
+  assert.equal(copied.devices.length, 0);
+  assert.deepEqual(pasteSelection(figure, copied, [4, 2]), [{ kind: 'note', index: 0 }]);
+  assert.equal(figure.notes[0].text, 'C_1');
+  assert.equal(figure.notes[0].arrow, false);
+  assert.deepEqual(figure.notes[0].at, [4, 2]);
+});
+
+test('deleting a group keeps live junctions and removes orphaned ones', () => {
+  const figure = emptyFigure();
+  addDevice(figure, newDevice(figure, 'port', [0, 0]));
+  addWire(figure, [[0, 0], [4, 0]]);
+  toggleJunction(figure, [0, 0]);
+  toggleJunction(figure, [4, 0]);
+  figure.notes.push({ at: [2, 2], text: 'Note' });
+
+  deleteSelection(figure, [{ kind: 'device-label', index: 0 }, { kind: 'wire', index: 0 }, { kind: 'note', index: 0 }]);
+  assert.equal(figure.devices[0].text, '');
+  assert.deepEqual(figure.wires, []);
+  assert.deepEqual(figure.notes, []);
+  assert.deepEqual(junctionPoints(figure), [[0, 0]]);
+});
+
+test('project import validates collections and keeps legacy label formatting', () => {
+  assert.throws(() => readFigure(JSON.stringify({ ...emptyFigure(), wires: {} })), /must contain lists/);
+  assert.throws(() => readFigure(JSON.stringify({ ...emptyFigure(), wires: [[[0, 0], [1, 0], [2, 0]]] })),
+    /Invalid wire segment/);
+  const legacy = { ...emptyFigure(), version: 1 };
+  legacy.notes.push({ at: [0, 0], text: 'V_{REF}', math: true, arrow: false, rotation: 0, flipped: false });
+  const [note] = readFigure(JSON.stringify(legacy)).notes;
+  assert.equal(note.style, 'latex');
+  assert.equal(note.text, 'V_{REF}');
+  assert(!Object.hasOwn(note, 'math'));
+});
+
+test('the browser export entry point returns standalone CircuiTikZ', async () => {
+  const figure = emptyFigure();
+  addDevice(figure, newDevice(figure, 'capacitor', [0, 0]));
+  const blob = await exportFigure(figure, 'tex', 'diagram.tex');
+  assert.equal(blob.type, 'text/plain');
+  assert.equal(await blob.text(), exportTex(figure));
+});
+
+test('schematic fonts round-trip, default old files to serif, and apply TeX families', () => {
+  for (const font of Object.keys(schematicFonts)) {
+    const figure = emptyFigure(font);
+    addDevice(figure, newDevice(figure, 'led', [0, 0]));
+    assert.equal(readFigure(JSON.stringify(figure)).font, font);
+    const { texFamily, mathAlphabet } = schematicFonts[font];
+    if (texFamily) assert(exportTex(figure).includes('\\' + texFamily + '\\fontsize'));
+    if (mathAlphabet) assert(exportTex(figure).includes('\\(' + '\\' + mathAlphabet + '{D_'));
+  }
+  for (const version of [1, 2]) {
+    const { devices, wires, notes, junctions } = emptyFigure();
+    assert.equal(readFigure(JSON.stringify({ version, devices, wires, notes, junctions })).font, 'serif');
+  }
+  assert.equal(readFigure(JSON.stringify({ ...emptyFigure(), font: 'unknown' })).font, 'serif');
+});
+
+test('each PDF font covers the editor’s Greek letters, units, and math symbols', async () => {
+  await import('../web/vendor/jspdf.umd.min.js');
+  for (const { file, family } of Object.values(schematicFonts)) {
+    const font = await readFile(new URL(`../web/vendor/${file}`, import.meta.url));
+    const pdf = new globalThis.jspdf.jsPDF({ putOnlyUsedFonts: true });
+    pdf.addFileToVFS(file, font.toString('base64'));
+    pdf.addFont(file, family, 'normal');
+    pdf.setFont(family);
+    const glyphs = pdf.getFont().metadata;
+    for (const character of 'αβγδΔεθλµμπρστφωΩ±×·→\u202f') {
+      assert(glyphs.characterToGlyph(character.codePointAt(0)), `${family} is missing ${character}`);
+    }
+  }
 });

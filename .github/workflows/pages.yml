@@ -1,9 +1,6 @@
 name: Publish HekSchem
 
 on:
-  push:
-    branches: [main]
-    paths: ['web/**', 'tests/web-model.test.mjs', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -22,14 +19,17 @@ jobs:
       name: github-pages
       url: ${{ steps.publish.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
         with:
-          node-version: '22'
-      - run: node --test tests/web-model.test.mjs
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: node --test
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: web
       - id: publish
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

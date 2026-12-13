@@ -1,61 +1,56 @@
 # HekSchem
 
-HekSchem is an editor for drawing publication-ready circuit schematics. The browser and desktop editors share an editable JSON project format.
+HekSchem is a browser editor for drawing circuit schematics for papers and presentations. It starts with a blank canvas. Project files stay on your device, and the browser generates all figure exports.
 
-## Browser editor
+## Open the editor
 
-The browser editor lives in `web/`. To open it locally, run this command from the project folder, then visit [the local editor](http://127.0.0.1:8765/).
+Run this command from the repository root, then open [HekSchem](http://127.0.0.1:8765/) in your browser. Python serves the files for this preview. The editor itself runs as HTML, CSS, and JavaScript.
 
 ```sh
 python -m http.server 8765 --bind 127.0.0.1 --directory web
 ```
 
-Start with a blank canvas, place symbols from the library, and wire their pins with **Wire**. The browser editor supports label editing, box selection, Ctrl-click selection, move, flip, rotate, undo, redo, and an 85 mm paper preview. **Open** reads desktop project files. **Save** downloads an editable JSON project. The **Export** menu downloads SVG, PNG, and standalone CircuiTikZ. All editing and exports run on your device.
+For a hosted copy, serve the contents of [`web/`](web/) from a static web host. The repository includes a manually triggered **Publish HekSchem** workflow for GitHub Pages. A Pages site can be public even when its repository is private. [GitHub Pages visibility](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site)
 
-The repository includes a GitHub Pages workflow that publishes `web/`. In the repository’s Pages settings, select **GitHub Actions** as the source and run **Publish HekSchem**.
+## Draw and save
 
-## Desktop editor
-
-Run this from the project folder:
-
-```sh
-python editor.py
-```
-
-The editor opens to a blank canvas. Use **File → New** to start a new figure or **File → Open** to load a saved project. Click a symbol drawing or its name in the left panel, or press **Insert** to choose from a list. Click **Symbols** to collapse the library, or click a family heading to fold that group. **Drawing Tools** contains Wire, Label, and Current Arrow.
+Place a symbol from the library, then use **Drawing tools → Wire** to connect its pins. A branch junction gets a filled dot. To join wires that cross, hover over the crossing in **Select** mode and press **J**.
 
 | Action | Control |
 | --- | --- |
-| Place a device | **Insert** or pick a symbol in the sidebar, then click the grid |
-| Draw a wire | Hover over a pin or grid point and press **W**, or choose **Drawing Tools → Wire** and click a start point. Click corners and finish on a pin or existing wire. Use **Space** to switch the elbow and **Enter** to finish at an open end |
-| Toggle a manual junction at a crossing | In Select mode, hover over the crossing and press **J** |
-| Select multiple objects | In **Select** mode, drag a box from empty space to select enclosed objects. **Ctrl+click** toggles one object. **Ctrl+drag** toggles enclosed objects and keeps the selection outside the box |
-| Move a selection | Drag it or press **M**. A group moves as one edit and attached wires stretch with the move |
-| Rotate or flip | **Shift+R** to rotate. Use **Flip** or **Shift+F** to reflect a device or current arrow horizontally |
-| Add or edit a label | **L** then click to place a label. Double-click a device or label, or select it and press **Q**, to edit its properties |
-| Navigate | Mouse wheel to zoom, middle-button drag to pan, **F** to fit, **P** for 85 mm paper preview |
-| Switch themes | **View → Dark Mode**. Paper Preview and exports use a white background |
-| Save or undo | **Ctrl+S** saves a JSON project. **Ctrl+Z** and **Ctrl+Y** undo and redo |
+| Select multiple objects | Drag a box in **Select** mode. **Ctrl+click** toggles one object and **Ctrl+drag** toggles objects inside the box. |
+| Move the selection | Drag it or press **M**, then click or press **Enter** to place it. Press **Esc** to cancel. |
+| Edit an object | Use **Selection** to edit its name, label format, position, or orientation. |
+| Cut, copy, and paste | **Ctrl+X**, **Ctrl+C**, and **Ctrl+V** |
+| Undo and redo | **Ctrl+Z** and **Ctrl+Shift+Z** |
 
-The placement, wiring, move, and transform shortcuts follow [Xschem's editor commands](https://xschem.sourceforge.io/stefan/xschem_man/commands.html). Devices snap to the square grid's intersections. Moving a device or label by one grid step moves it by one square. Branch junctions have filled dots, and interior crossings stay separate until you join them. The paper preview hides the grid and approximates the LaTeX lettering at a single-column width.
+The **Keyboard shortcuts** button lists the remaining controls. On macOS, use **Command** for shortcuts that use **Ctrl**.
 
-Select a device to see its type, name, pin count, position, and orientation in the **Selection** panel. Use **Edit Properties** to change its label. Selecting a wire shows its endpoints, and selecting a group shows its object counts.
+The library groups transistors, passives, diodes, sources and terminals, switches, and amplifiers and blocks. It includes N- and P-channel JFETs, LEDs, Zener and Schottky diodes, polarized capacitors, potentiometers, transformers, single cells, two-cell batteries, AC voltage sources, and SPST and SPDT switches.
 
-### Labels
+The default **Simple** label format accepts `V_BIAS` for a subscript, `V^2` for a superscript, and `I_BIAS = 100 uA` for a current label with µA. Use braces for multi-word scripts, as in `V_{input bias}`. **Plain text** keeps the input literal. **LaTeX** accepts math fragments and previews common notation.
 
-The default **Simple** label format accepts `V_BIAS` for a subscript, `V^2` for a superscript, and `I_BIAS = 100 uA` for a current label with `µA`. For a multi-word subscript, use braces as in `V_{input bias}`. Choose **Plain text** to keep the input literal or **LaTeX** for advanced math. Device labels can be dragged independently. Transistor labels start beside the upper lead, close to the body.
+Choose **Label font** in the toolbar to apply serif, sans serif, or monospace to all labels in the schematic. The choice is stored in the project and also applies to labels added later. PDF and SVG embed the selected font, PNG uses it for rendering, and CircuiTikZ uses the corresponding LaTeX font family.
 
-### Export a figure
+**Save** asks for a filename and downloads an editable JSON project. Use **Open** to resume editing a saved project, including older version 1 and version 2 project files.
 
-Open **Export** and choose **TeX**, **PDF**, or **PNG Image**. TeX is editable standalone source. PDF uses `pdflatex` with `standalone` and `circuitikz` installed, or Tectonic, from `PATH`. To pick an engine explicitly, launch with `python editor.py --engine tectonic`.
+## Export figures
 
-PNG exports the cropped paper view at 600 dpi on white. It uses the same label rendering as the canvas, including simple subscripts and units. For full LaTeX typesetting, use PDF. PNG uses Pillow and runs without a LaTeX installation. Install Pillow if it is missing with `python -m pip install Pillow`.
+Choose **Export → PDF vector figure** to download a cropped PDF with vector strokes and selectable labels. PDF and image export use the same label preview as the canvas. If a label needs characters outside the bundled PDF font, the browser opens its print dialog. Choose **Save as PDF** there. For full LaTeX typesetting, export CircuiTikZ and compile it in your LaTeX setup.
 
-## Smoke test
+The **Export** menu also offers SVG, PNG, and standalone CircuiTikZ source. Use **Paper Preview** to see the schematic on white at approximately single-column width.
+
+## Development
+
+Run the tests with Node.js 24. The repository carries the assets it needs, so there is no package installation or build step.
 
 ```sh
-python -B -m unittest discover -s tests -v
-node --test tests/web-model.test.mjs
+node --test
 ```
 
-The tests cover labels, junctions, selection, moves, project serialization, and figure export.
+- [`web/app.js`](web/app.js) handles editor state, tools, undo, and shortcuts. [`web/inspector.js`](web/inspector.js) builds the selection panel.
+- [`web/model.js`](web/model.js) handles geometry, connections, and project files. [`web/symbols.js`](web/symbols.js) defines the symbol library.
+- [`web/render.js`](web/render.js) draws the canvas and export artwork. [`web/format.js`](web/format.js), [`web/export.js`](web/export.js), and [`web/pdf.js`](web/pdf.js) handle label formatting and file export.
+- [`tests/`](tests/) covers connections, editing, project compatibility, labels, and export. GitHub Actions runs the suite on pushes to `main` and pull requests.
+
+PDF uses jsPDF 4.2.1. Label fonts are from DejaVu 2.37. The bundled files and licenses are in [`web/vendor/`](web/vendor/). [jsPDF release](https://github.com/parallax/jsPDF/releases/tag/v4.2.1) · [DejaVu release](https://github.com/dejavu-fonts/dejavu-fonts/releases/tag/version_2_37)

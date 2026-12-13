@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="An editor for publication-ready circuit schematics.">
   <title>HekSchem</title>
-  <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./app.js"></script>
+  <link rel="stylesheet" href="./style.css?v=3">
+  <script type="module" src="./app.js?v=4"></script>
 </head>
 <body>
   <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -35,47 +35,50 @@
   </svg>
 
   <header class="titlebar">
-    <div class="brand">
-      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M8 8v16m16-16v16M8 16h16"/><circle cx="8" cy="8" r="2"/><circle cx="24" cy="24" r="2"/></svg>
-      <span>HekSchem</span>
-    </div>
-    <div class="document-title"><span id="document-name">Untitled schematic</span><span id="dirty" hidden aria-label="Unsaved changes">●</span></div>
-    <div class="title-actions">
+    <span class="editor-name">HekSchem</span>
+  </header>
+
+  <div class="toolbar">
+    <nav class="toolbar-tools" aria-label="Editor toolbar">
+      <div class="tool-group">
+        <button class="icon-button" id="library-toggle" aria-label="Toggle library" aria-pressed="true" title="Toggle library"><svg><use href="#i-panel"/></svg></button>
+        <button class="icon-button" id="new-file" aria-label="New schematic" title="New schematic"><svg><use href="#i-new"/></svg></button>
+        <button class="icon-button" id="open-file" aria-label="Open project" title="Open project (Ctrl+O)"><svg><use href="#i-open"/></svg></button>
+        <button class="icon-button" id="save-file" aria-label="Save project" title="Save project (Ctrl+S)"><svg><use href="#i-save"/></svg></button>
+        <input id="file-input" type="file" accept=".json,application/json" hidden>
+      </div>
+      <div class="tool-group">
+        <button class="button" data-mode="select" aria-pressed="true" title="Select (Esc)"><svg><use href="#i-select"/></svg>Select</button>
+        <button class="icon-button" id="undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled><svg><use href="#i-undo"/></svg></button>
+        <button class="icon-button" id="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled><svg><use href="#i-redo"/></svg></button>
+      </div>
+      <div class="tool-group">
+        <button class="button" id="rotate" title="Rotate (R)" disabled><svg><use href="#i-rotate"/></svg>Rotate</button>
+        <button class="button" id="flip" title="Flip horizontally (Shift+F)" disabled><svg><use href="#i-flip"/></svg>Flip</button>
+      </div>
+      <div class="tool-group">
+        <button class="button" id="preview" aria-pressed="false" title="85 mm paper preview (P)"><svg><use href="#i-paper"/></svg>Paper Preview</button>
+        <button class="icon-button" id="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><svg><use href="#i-info"/></svg></button>
+      </div>
+      <div class="tool-group">
+        <label class="font-control">Label font <select id="schematic-font"></select></label>
+      </div>
+    </nav>
+    <div class="toolbar-actions">
+      <span id="dirty" hidden aria-label="Unsaved changes" title="Unsaved changes">●</span>
       <span id="status" role="status"></span>
       <button class="icon-button" id="theme" aria-label="Dark mode" title="Dark mode" aria-pressed="false"><svg><use href="#i-moon"/></svg></button>
       <details class="export" id="export-menu">
-        <summary class="button primary"><svg><use href="#i-export"/></svg>Export<svg class="caret"><use href="#i-chevron"/></svg></summary>
+        <summary class="button"><svg><use href="#i-export"/></svg>Export<svg class="caret"><use href="#i-chevron"/></svg></summary>
         <div class="menu" aria-label="Export options">
+          <button data-export="pdf">PDF vector figure</button>
           <button data-export="svg">SVG vector image</button>
           <button data-export="png">PNG image</button>
           <button data-export="tex">CircuiTikZ source</button>
         </div>
       </details>
     </div>
-  </header>
-
-  <nav class="toolbar" aria-label="Editor toolbar">
-    <div class="tool-group">
-      <button class="icon-button" id="library-toggle" aria-label="Toggle library" aria-pressed="true" title="Toggle library"><svg><use href="#i-panel"/></svg></button>
-      <button class="icon-button" id="new-file" aria-label="New schematic" title="New schematic"><svg><use href="#i-new"/></svg></button>
-      <button class="icon-button" id="open-file" aria-label="Open project" title="Open project (Ctrl+O)"><svg><use href="#i-open"/></svg></button>
-      <button class="icon-button" id="save-file" aria-label="Save project" title="Save project (Ctrl+S)"><svg><use href="#i-save"/></svg></button>
-      <input id="file-input" type="file" accept=".json,application/json" hidden>
-    </div>
-    <div class="tool-group">
-      <button class="button" data-mode="select" aria-pressed="true" title="Select (Esc)"><svg><use href="#i-select"/></svg>Select</button>
-      <button class="icon-button" id="undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled><svg><use href="#i-undo"/></svg></button>
-      <button class="icon-button" id="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled><svg><use href="#i-redo"/></svg></button>
-    </div>
-    <div class="tool-group">
-      <button class="button" id="rotate" title="Rotate (R)" disabled><svg><use href="#i-rotate"/></svg>Rotate</button>
-      <button class="button" id="flip" title="Flip horizontally (Shift+F)" disabled><svg><use href="#i-flip"/></svg>Flip</button>
-    </div>
-    <div class="tool-group view-tools">
-      <button class="button" id="preview" aria-pressed="false" title="85 mm paper preview (P)"><svg><use href="#i-paper"/></svg>Paper Preview</button>
-      <button class="icon-button" id="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><svg><use href="#i-info"/></svg></button>
-    </div>
-  </nav>
+  </div>
 
   <main class="workspace" id="workspace">
     <aside class="library" id="library" aria-label="Library">
@@ -114,22 +117,38 @@
     </aside>
   </main>
 
-  <dialog id="help-dialog">
+  <dialog id="save-dialog" aria-labelledby="save-title">
+    <form id="save-project-form" class="property-form">
+      <h2 id="save-title">Save schematic</h2>
+      <label for="project-name">File name</label>
+      <input id="project-name" name="project-name" type="text" autocomplete="off" aria-describedby="save-file-type" required autofocus>
+      <p class="property-hint" id="save-file-type">Downloads as an editable JSON project.</p>
+      <div class="dialog-actions">
+        <button class="button" id="cancel-save" type="button">Cancel</button>
+        <button class="button" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="help-dialog" aria-labelledby="shortcut-title">
     <form method="dialog">
-      <h2>Keyboard shortcuts</h2>
+      <h2 id="shortcut-title">Keyboard shortcuts</h2>
       <dl class="shortcut-list">
         <dt>Draw a wire</dt><dd><kbd>W</kbd></dd>
         <dt>Finish a wire</dt><dd><kbd>Enter</kbd></dd>
         <dt>Switch wire elbow</dt><dd><kbd>Space</kbd></dd>
         <dt>Toggle a junction</dt><dd><kbd>J</kbd></dd>
         <dt>Add a label</dt><dd><kbd>L</kbd></dd>
+        <dt>Edit selected label</dt><dd><kbd>Q</kbd></dd>
         <dt>Rotate / flip</dt><dd><kbd>R</kbd> / <kbd>Shift F</kbd></dd>
+        <dt>Move selection</dt><dd><kbd>M</kbd></dd>
         <dt>Toggle selection</dt><dd><kbd>Ctrl</kbd> + click or drag</dd>
         <dt>Pan / zoom</dt><dd>Middle drag / scroll</dd>
         <dt>Fit drawing</dt><dd><kbd>F</kbd></dd>
         <dt>Save / open project</dt><dd><kbd>Ctrl S</kbd> / <kbd>Ctrl O</kbd></dd>
+        <dt>Cut / copy / paste</dt><dd><kbd>Ctrl X</kbd> / <kbd>Ctrl C</kbd> / <kbd>Ctrl V</kbd></dd>
       </dl>
-      <button class="button primary" value="close">Done</button>
+      <button class="button" value="close">Done</button>
     </form>
   </dialog>
 </body>

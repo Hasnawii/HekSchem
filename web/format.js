@@ -1,5 +1,6 @@
 import { arrowShapes, deviceLabel, junctionPoints, noteLabel, transform } from './model.js';
 import { symbols } from './symbols.js';
+import { fontKey, schematicFonts } from './fonts.js';
 
 const mathSymbols = Object.fromEntries('alpha beta gamma delta Delta epsilon theta lambda mu pi rho sigma tau phi omega Omega pm times cdot rightarrow'
   .split(' ').map((name, i) => [name, [...'αβγδΔεθλμπρστφωΩ±×·→'][i]]));
@@ -15,13 +16,13 @@ function normalizeSimple(text) {
   return text.replace(asciiMicro, '\u202fµ$1').replace(compact, 'µ$1');
 }
 
-function micro(unit) {
+function micro(unit, alphabet = 'mathrm') {
   if (unit === 'Ω') return '\\mu\\Omega{}';
-  return unit ? `\\mu\\mathrm{${unit}}` : '\\mu{}';
+  return unit ? `\\mu\\${alphabet}{${unit}}` : '\\mu{}';
 }
 
-function normalizeLatex(text) {
-  return text.replace(compact, (_, unit) => micro(unit)).replace(/[µμ]/g, () => '\\mu{}');
+function normalizeLatex(text, alphabet) {
+  return text.replace(compact, (_, unit) => micro(unit, alphabet)).replace(/[µμ]/g, () => '\\mu{}');
 }
 
 function splitScripts(text, pattern) {
@@ -49,16 +50,19 @@ export function previewRuns(text, style) {
     .map(([value, shift]) => [value.replace(/[{}]/g, ''), shift]);
 }
 
-export function labelTex(text, style) {
+export function labelTex(text, style, font) {
   if (style === 'plain') return [...text].map(c => escapeText[c] ?? c).join('');
-  if (style === 'latex') return `\\(${normalizeLatex(text)}\\)`;
+  const { mathAlphabet } = schematicFonts[fontKey(font)];
+  const upright = mathAlphabet || 'mathrm';
+  const math = source => `\\(${mathAlphabet ? `\\${mathAlphabet}{${source}}` : source}\\)`;
+  if (style === 'latex') return math(normalizeLatex(text, upright));
   const seen = new Set();
   const parts = splitScripts(normalizeSimple(text).replace(/\s*=\s*/g, '='), simpleScripts).map(([value, shift]) => {
     const tokens = value.match(/[µμ](?:[A-Za-z]+|Ω)?|[A-Za-z]+|\s+|./g) ?? [];
     const output = tokens.map(token => {
       if (/^\s+$/.test(token)) return token.includes('\u202f') ? '\\,' : '\\ ';
-      if (/^[µμ]/.test(token)) return micro(token.slice(1));
-      if (/^[A-Za-z]+$/.test(token) && (shift || token.length > 1)) return `\\mathrm{${token}}`;
+      if (/^[µμ]/.test(token)) return micro(token.slice(1), upright);
+      if (/^[A-Za-z]+$/.test(token) && (shift || token.length > 1)) return `\\${upright}{${token}}`;
       return [...token].map(c => greek[c] ?? escapeText[c] ?? c).join('');
     }).join('');
     if (!shift) {
@@ -70,18 +74,19 @@ export function labelTex(text, style) {
     seen.add(shift);
     return `${duplicate ? '{}' : ''}${shift === 1 ? '_' : '^'}{${output}}`;
   });
-  return `\\(${parts.join('')}\\)`;
+  return math(parts.join(''));
 }
 
 export function exportTex(figure) {
   const coord = ([x, y]) => `(${x.toFixed(4)},${(-y || 0).toFixed(4)})`;
   const path = ({ points, fill }) => `  \\${fill ? 'fill' : 'draw'} ${points.map(coord).join(' -- ')}${fill ? ' -- cycle' : ''};`;
   const anchors = { s: 'south', se: 'south east', sw: 'south west', e: 'east', w: 'west', n: 'north', center: 'center' };
+  const { texFamily } = schematicFonts[fontKey(figure.font)];
   const label = ({ at, anchor }, item) =>
-    `  \\node[anchor=${anchors[anchor]},inner sep=0pt] at ${coord(at)} {${labelTex(item.text, item.style)}};`;
+    `  \\node[anchor=${anchors[anchor]},inner sep=0pt] at ${coord(at)} {${labelTex(item.text, item.style, figure.font)}};`;
   const lines = [String.raw`\documentclass[10pt,border=2pt]{standalone}`, String.raw`\usepackage{circuitikz}`,
     String.raw`\begin{document}`, String.raw`\begin{circuitikz}[x=2.5mm,y=2.5mm,line width=0.55pt,line cap=round,line join=round]`,
-    String.raw`\fontsize{9}{11}\selectfont`, '  % Explicit wire segments'];
+    (texFamily ? '\\' + texFamily : '') + String.raw`\fontsize{9}{11}\selectfont`, '  % Explicit wire segments'];
   for (const points of figure.wires) lines.push(path({ points }));
   for (const device of figure.devices) {
     lines.push(`  % ${device.kind}`);

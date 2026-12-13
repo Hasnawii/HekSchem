@@ -1,116 +1,38 @@
-import { symbols } from './symbols.js';
-import { add, addDevice, addWire, arrowShapes, connectionAt, deviceLabel, elbow, emptyFigure, equal,
-  junctionPoints, moveGroup, newDevice, noteLabel, pins, readFigure, replaceDevice,
-  toggleJunction, transform } from './model.js';
-import { exportTex, previewRuns } from './format.js';
+import { html, svg } from './dom.js';
+import { exportFigure } from './export.js';
+import { fontStack, schematicFonts } from './fonts.js';
+import { renderInspector } from './inspector.js';
+import {
+  add, addDevice, addWire, arrowShapes, connectionAt, copySelection, deleteSelection, deviceLabel, elbow, emptyFigure,
+  equal, moveGroup, newDevice, noteLabel, pasteSelection, readFigure, refKey, replaceDevice, toggleJunction, transform,
+} from './model.js';
+import { circle, drawLabel, drawPath, drawingBounds, renderFigure, symbolDrawing, symbolThumbnail } from './render.js';
+import { symbols, symbolGroups } from './symbols.js';
 
 const $ = selector => document.querySelector(selector);
 const stage = $('#canvas');
 const art = $('#art');
 const overlay = $('#overlay');
 const workspace = $('#workspace');
+const saveDialog = $('#save-dialog');
+const projectName = $('#project-name');
+const fontPicker = $('#schematic-font');
+const untitledName = 'Untitled schematic';
+const clipboardType = 'hekschem-selection';
 const state = {
-  figure: emptyFigure(), saved: JSON.stringify(emptyFigure()), name: 'Untitled schematic',
+  figure: emptyFigure(), saved: JSON.stringify(emptyFigure()), name: '',
   mode: 'select', symbol: null, rotation: 0, flipped: false, selection: [], route: [], horizontal: true,
   past: [], future: [], zoom: 25, origin: [0, 0], pointer: null, gesture: null, preview: false, editView: null,
 };
-const groups = [
-  ['Transistors', ['nmos', 'pmos', 'nmos4', 'pmos4', 'npn', 'pnp']],
-  ['Passives', ['resistor', 'capacitor', 'inductor', 'diode']],
-  ['Sources and terminals', ['current', 'voltage', 'ground', 'supply', 'port']],
-  ['Amplifiers and blocks', ['opamp', 'block']],
-];
 let statusTimer;
 let overlayFrame;
 
-function svg(name, attributes = {}) {
-  const element = document.createElementNS('http://www.w3.org/2000/svg', name);
-  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
-  return element;
-}
-
-function html(name, text, className) {
-  const element = document.createElement(name);
-  if (text !== undefined) element.textContent = text;
-  if (className) element.className = className;
-  return element;
-}
-
-function drawPath(parent, points, color, fill = false, width = .078, dash = '') {
-  const attributes = { points: points.map(p => p.join(',')).join(' '), fill: fill ? color : 'none',
-    stroke: fill ? 'none' : color, 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
-  if (dash) attributes['stroke-dasharray'] = dash;
-  parent.append(svg(fill ? 'polygon' : 'polyline', attributes));
-}
-
-function circle(parent, [cx, cy], r, fill, outline = 'none', width = .078) {
-  parent.append(svg('circle', { cx, cy, r, fill, stroke: outline, 'stroke-width': width }));
-}
-
-function symbolDrawing(parent, kind, place, color, paper, thumbnail = false) {
-  const width = thumbnail ? .23 : .078;
-  if (kind === 'port') circle(parent, place([0, 0]), thumbnail ? .43 : .152, paper, color, width);
-  for (const shape of symbols[kind].shapes) drawPath(parent, shape.points.map(place), color, shape.fill, width);
-}
-
-function drawLabel(parent, item, { at: [x, y], anchor }, color) {
-  if (!item.text) return;
-  const text = svg('text', { x, y, fill: color, 'font-size': 1.27,
-    'font-family': 'Cambria, Georgia, serif', 'xml:space': 'preserve',
-    'text-anchor': anchor.endsWith('w') ? 'start' : anchor.endsWith('e') ? 'end' : 'middle',
-    'dominant-baseline': anchor.startsWith('s') ? 'text-after-edge' : anchor.startsWith('n') ? 'hanging' : 'central' });
-  for (const [value, shift] of previewRuns(item.text, item.style)) {
-    const run = svg('tspan', shift ? { 'baseline-shift': shift > 0 ? 'sub' : 'super', 'font-size': .89 } : {});
-    run.textContent = value;
-    text.append(run);
-  }
-  parent.append(text);
-}
-
-const refKey = ref => `${ref.kind}:${ref.index}`;
 const objectKey = ref => `${ref.kind === 'device-label' ? 'device' : ref.kind}:${ref.index}`;
-const groupFor = (parent, kind, index, interactive) => {
-  const group = svg('g', interactive ? { 'data-kind': kind, 'data-index': index } : {});
-  parent.append(group);
-  return group;
-};
-
-function renderFigure(parent, figure, { interactive = false, selected = [], print = false } = {}) {
-  const ink = print ? '#222' : 'var(--ink)';
-  const paper = print ? 'white' : 'var(--canvas)';
-  const selectedKeys = new Set(selected.map(refKey));
-  const colorFor = (kind, index) => selectedKeys.has(`${kind}:${index}`) ? 'var(--accent)' : ink;
-  figure.wires.forEach((wire, i) => {
-    const group = groupFor(parent, 'wire', i, interactive);
-    if (interactive) drawPath(group, wire, 'transparent', false, .46);
-    drawPath(group, wire, colorFor('wire', i));
-  });
-  figure.devices.forEach((device, i) => {
-    const group = groupFor(parent, 'device', i, interactive);
-    if (interactive) {
-      // A small center target makes hollow symbols selectable without hitting a lead.
-      group.append(svg('rect', { x: device.at[0] - .58, y: device.at[1] - .58, width: 1.16, height: 1.16, fill: 'transparent' }));
-    }
-    symbolDrawing(group, device.kind, point => transform(device, point), colorFor('device', i), paper);
-    if (device.text) {
-      const label = groupFor(parent, 'device-label', i, interactive);
-      drawLabel(label, device, deviceLabel(device), selectedKeys.has(`device:${i}`) ? colorFor('device', i) : colorFor('device-label', i));
-    }
-  });
-  for (const point of junctionPoints(figure)) circle(parent, point, .18, ink);
-  figure.notes.forEach((note, i) => {
-    const group = groupFor(parent, 'note', i, interactive);
-    const color = colorFor('note', i);
-    for (const shape of arrowShapes(note)) drawPath(group, shape.points, color, shape.fill);
-    drawLabel(group, note, noteLabel(note), color);
-  });
-}
-
 function buildLibrary() {
   const target = $('#symbol-groups');
   target.replaceChildren();
   const query = $('#symbol-search').value.trim().toLowerCase();
-  for (const [name, kinds] of groups) {
+  for (const [name, kinds] of symbolGroups) {
     const shown = kinds.filter(kind => !query || `${kind} ${symbols[kind].name}`.toLowerCase().includes(query));
     if (!shown.length) continue;
     const section = html('details', undefined, 'symbol-family');
@@ -122,14 +44,8 @@ function buildLibrary() {
       button.dataset.symbol = kind;
       button.title = symbols[kind].name;
       button.setAttribute('aria-pressed', String(state.mode === 'place' && kind === state.symbol));
-      const image = svg('svg', { viewBox: '-2.5 -2.4 5 4.8', 'aria-hidden': 'true' });
-      symbolDrawing(image, kind, point => point, 'currentColor', 'var(--surface)', true);
-      button.append(image, html('span', symbols[kind].name));
-      button.addEventListener('click', () => {
-        setMode('place');
-        state.symbol = kind;
-        refresh();
-      });
+      button.append(symbolThumbnail(kind), html('span', symbols[kind].name));
+      button.addEventListener('click', () => setMode('place', kind));
       tiles.append(button);
     }
     section.append(tiles);
@@ -178,88 +94,31 @@ function zoomAt(factor, point) {
   scheduleOverlay();
 }
 
-function bounds() {
-  const box = art.getBBox();
-  if (!box.width && !box.height) return { x: -8, y: -5, width: 16, height: 10 };
-  return { x: box.x - .35, y: box.y - .35, width: Math.max(.7, box.width + .7), height: Math.max(.7, box.height + .7) };
-}
-
 function fit() {
   const { width, height } = stage.getBoundingClientRect();
-  const box = bounds();
+  const box = drawingBounds(art);
   const sized = state.preview ? 85 * 96 / 25.4 / box.width : 30;
   state.zoom = Math.max(1, Math.min(sized, (width - 52) / box.width, (height - 54) / box.height));
   state.origin = [width / 2 - (box.x + box.width / 2) * state.zoom, height / 2 - (box.y + box.height / 2) * state.zoom];
   updateView();
 }
 
-function propertyRows(entries) {
-  const list = html('dl', undefined, 'properties');
-  for (const [label, value] of entries) list.append(html('dt', label), html('dd', String(value)));
-  return list;
+function updateDirtyIndicator() {
+  $('#dirty').hidden = JSON.stringify(state.figure) === state.saved;
 }
 
-function showInspector() {
-  const target = $('#selection-details');
-  const selection = state.preview ? [] : state.selection;
-  workspace.classList.toggle('has-selection', Boolean(selection.length));
-  target.replaceChildren();
-  if (!selection.length) {
-    target.append(html('p', 'Select an object to see its properties.', 'empty-selection'));
-    return;
-  }
-  if (selection.length > 1) {
-    const labels = { device: 'Devices', 'device-label': 'Device labels', note: 'Annotations', wire: 'Wires' };
-    const entries = [['Selected', selection.length]];
-    for (const [kind, name] of Object.entries(labels)) {
-      const count = selection.filter(ref => ref.kind === kind).length;
-      if (count) entries.push([name, count]);
-    }
-    target.append(propertyRows(entries));
-    return;
-  }
-  const { kind, index } = selection[0];
-  if (kind === 'wire') {
-    const [start, end] = state.figure.wires[index];
-    target.append(propertyRows([['Object type', 'Wire segment'], ['Start', start.join(', ')], ['End', end.join(', ')]]));
-    return;
-  }
-  const isNote = kind === 'note';
-  const item = (isNote ? state.figure.notes : state.figure.devices)[index];
-  const rows = isNote ? [['Object type', item.arrow ? 'Current arrow' : 'Label']] :
-    [['Device type', symbols[item.kind].name], ['Device name', item.text || '—'], ['Number of pins', pins(item).length]];
-  rows.push(['Position', item.at.join(', ')]);
-  if (!isNote || item.arrow) rows.push(['Rotation', `${item.rotation * 90}°`], ['Mirrored', item.flipped ? 'Yes' : 'No']);
-  target.append(propertyRows(rows));
+function updateFont() {
+  const family = fontStack(schematicFonts[state.figure.font]);
+  art.setAttribute('font-family', family);
+  overlay.setAttribute('font-family', family);
+  workspace.style.setProperty('--schematic-font', family);
+  fontPicker.value = state.figure.font;
+}
 
-  const form = html('form', undefined, 'property-form');
-  const label = html('label', 'Label');
-  const text = html('input');
-  text.name = 'label';
-  text.value = item.text;
-  label.append(text);
-  const format = html('label', 'Format');
-  const style = html('select');
-  for (const [value, name] of [['simple', 'Simple'], ['plain', 'Plain text'], ['latex', 'LaTeX']]) {
-    const option = html('option', name);
-    option.value = value;
-    style.append(option);
-  }
-  style.value = item.style;
-  format.append(style);
-  const apply = html('button', 'Apply', 'button');
-  apply.type = 'submit';
-  form.append(label, format, html('p', 'Use V_BIAS for subscripts or 100 uA for microamps.', 'property-hint'), apply);
-  form.addEventListener('submit', event => {
-    event.preventDefault();
-    const updated = text.value.trim();
-    if (updated === item.text && style.value === item.style) return;
-    remember();
-    item.text = updated;
-    item.style = style.value;
-    refresh();
-  });
-  target.append(form);
+function updateHistoryControls() {
+  $('#undo').disabled = !state.past.length;
+  $('#redo').disabled = !state.future.length;
+  updateDirtyIndicator();
 }
 
 function refresh() {
@@ -276,14 +135,23 @@ function refresh() {
   const canOrient = !state.preview && (state.mode === 'place' || ref?.kind === 'device' || ref?.kind === 'device-label' ||
     (ref?.kind === 'note' && state.figure.notes[ref.index]?.arrow));
   $('#rotate').disabled = $('#flip').disabled = !canOrient;
-  $('#undo').disabled = !state.past.length;
-  $('#redo').disabled = !state.future.length;
+  updateHistoryControls();
+  updateFont();
   $('#preview').setAttribute('aria-pressed', String(state.preview));
-  $('#document-name').textContent = state.name;
-  $('#dirty').hidden = JSON.stringify(state.figure) === state.saved;
-  showInspector();
+  const selection = state.preview ? [] : state.selection;
+  workspace.classList.toggle('has-selection', Boolean(selection.length));
+  renderInspector($('#selection-details'), state.figure, selection, editSelection);
   updateView();
   scheduleOverlay();
+}
+
+function editSelection({ kind, index }, updated, moved) {
+  remember();
+  if (kind === 'note') state.figure.notes[index] = updated;
+  else if (moved) replaceDevice(state.figure, index, updated);
+  else state.figure.devices[index] = updated;
+  refresh();
+  showStatus('Selection updated');
 }
 
 function remember() {
@@ -302,9 +170,11 @@ function undo(forward = false) {
   setMode('select');
 }
 
-function setMode(mode) {
+function setMode(mode, symbol = null) {
+  cancelKeyboardMove();
   if (state.preview && mode !== 'select') togglePreview();
   state.mode = mode;
+  state.symbol = symbol;
   state.route = [];
   state.rotation = 0;
   state.flipped = false;
@@ -313,6 +183,7 @@ function setMode(mode) {
 }
 
 function togglePreview() {
+  cancelKeyboardMove();
   if (state.preview) {
     state.preview = false;
     [state.zoom, state.origin] = state.editView;
@@ -378,16 +249,9 @@ function enclosing(start, end) {
 
 function removeSelection() {
   if (!state.selection.length || state.preview) return;
+  cancelKeyboardMove();
   remember();
-  const selected = new Set(state.selection.map(refKey));
-  const oldWires = state.figure.wires.filter((_, i) => selected.has(`wire:${i}`));
-  state.figure.wires = state.figure.wires.filter((_, i) => !selected.has(`wire:${i}`));
-  state.figure.devices = state.figure.devices.flatMap((device, i) => selected.has(`device:${i}`) ? [] :
-    [selected.has(`device-label:${i}`) ? { ...device, text: '' } : device]);
-  state.figure.notes = state.figure.notes.filter((_, i) => !selected.has(`note:${i}`));
-  const other = [...state.figure.wires.flat(), ...state.figure.devices.flatMap(pins)];
-  state.figure.junctions = state.figure.junctions.filter(p => !oldWires.flat().some(end => equal(end, p)) ||
-    other.some(end => equal(end, p)));
+  deleteSelection(state.figure, state.selection);
   state.selection = [];
   refresh();
 }
@@ -420,20 +284,53 @@ function clickTool(at) {
     state.figure.notes.push({ at, text: arrow ? 'I_OUT' : 'Label', style: 'simple', arrow, rotation: 0, flipped: false });
     state.selection = [{ kind: 'note', index: state.figure.notes.length - 1 }];
     setMode('select');
-    const input = $('.property-form input');
+    const input = $('#selection-details [name="label"]');
     input?.focus();
     input?.select();
   }
 }
 
 function gestureDelta(gesture, point) {
-  const from = snap(gesture.start), to = snap(point);
+  const from = gesture.from ?? snap(gesture.start), to = snap(point);
   const delta = [to[0] - from[0], to[1] - from[1]];
   if (state.selection.length === 1 && state.selection[0].kind === 'wire') {
     const [a, b] = state.figure.wires[state.selection[0].index];
     return a[1] === b[1] ? [0, delta[1]] : [delta[0], 0];
   }
   return delta;
+}
+
+function startKeyboardMove() {
+  if (state.preview || state.mode !== 'select' || !state.selection.length || state.gesture) return;
+  const point = state.pointer ?? [stage.clientWidth / 2, stage.clientHeight / 2];
+  state.pointer = point;
+  state.gesture = { type: 'move', from: snap(point), dragged: true, keyboard: true };
+  stage.classList.add('moving');
+  stage.focus({ preventScroll: true });
+  showStatus('Click or press Enter to place. Esc cancels.');
+  scheduleOverlay();
+}
+
+function cancelKeyboardMove() {
+  if (!state.gesture?.keyboard) return;
+  state.gesture = null;
+  stage.classList.remove('moving');
+  showStatus('');
+  scheduleOverlay();
+}
+
+function finishMove(gesture, point) {
+  const delta = gestureDelta(gesture, point);
+  if (!gesture.dragged || !delta.some(Boolean)) return;
+  remember();
+  state.selection = moveGroup(state.figure, state.selection, delta);
+  refresh();
+}
+
+function placeKeyboardMove(point) {
+  const gesture = state.gesture;
+  cancelKeyboardMove();
+  finishMove(gesture, point);
 }
 
 function scheduleOverlay() {
@@ -444,7 +341,7 @@ function drawOverlay() {
   overlayFrame = null;
   overlay.replaceChildren();
   if (state.preview || !state.pointer) return;
-  const color = 'var(--accent)';
+  const color = 'var(--selection-ink)';
   const point = snap(state.pointer);
   const gesture = state.gesture;
   if (state.mode === 'wire') {
@@ -484,6 +381,10 @@ stage.addEventListener('pointerdown', event => {
   stage.focus({ preventScroll: true });
   const point = screenPoint(event);
   state.pointer = point;
+  if (state.gesture?.keyboard) {
+    if (event.button === 0) placeKeyboardMove(point);
+    return;
+  }
   if (event.button === 1) {
     if (state.preview) return;
     state.gesture = { type: 'pan', start: point, origin: state.origin };
@@ -511,7 +412,7 @@ stage.addEventListener('pointermove', event => {
   const point = screenPoint(event);
   state.pointer = point;
   const gesture = state.gesture;
-  if (gesture) {
+  if (gesture && !gesture.keyboard) {
     const delta = [point[0] - gesture.start[0], point[1] - gesture.start[1]];
     gesture.dragged ||= Math.max(...delta.map(Math.abs)) >= 4;
     if (gesture.type === 'pan') {
@@ -524,7 +425,7 @@ stage.addEventListener('pointermove', event => {
 
 stage.addEventListener('pointerup', event => {
   const gesture = state.gesture;
-  if (!gesture) return;
+  if (!gesture || gesture.keyboard) return;
   state.gesture = null;
   const point = screenPoint(event);
   if (gesture.type === 'pan') stage.classList.remove('panning');
@@ -532,27 +433,26 @@ stage.addEventListener('pointerup', event => {
     const hits = gesture.dragged ? enclosing(gesture.start, point) : gesture.hit ? [gesture.hit] : [];
     state.selection = combine(hits, gesture.toggle);
     refresh();
-  } else if (gesture.type === 'move') {
-    const delta = gestureDelta(gesture, point);
-    if (gesture.dragged && delta.some(Boolean)) {
-      remember();
-      state.selection = moveGroup(state.figure, state.selection, delta);
-      refresh();
-    }
-  }
+  } else if (gesture.type === 'move') finishMove(gesture, point);
   scheduleOverlay();
 });
 
-stage.addEventListener('pointercancel', () => { state.gesture = null; stage.classList.remove('panning'); scheduleOverlay(); });
+stage.addEventListener('pointercancel', () => {
+  cancelKeyboardMove();
+  state.gesture = null;
+  stage.classList.remove('panning');
+  scheduleOverlay();
+});
 stage.addEventListener('pointerleave', () => { if (!state.gesture) { state.pointer = null; scheduleOverlay(); } });
 stage.addEventListener('dblclick', () => {
   if (state.mode === 'wire') finishWire();
-  else { const field = $('.property-form input'); field?.focus(); field?.select(); }
+  else { const field = $('#selection-details [name="label"]'); field?.focus(); field?.select(); }
 });
 stage.addEventListener('wheel', event => { event.preventDefault(); zoomAt(event.deltaY < 0 ? 1.13 : 1 / 1.13, screenPoint(event)); }, { passive: false });
 
-function fileStem() {
-  return state.name.replace(/\.json$/i, '').trim().replace(/[<>:"/\\|?*]/g, '-') || 'hekschem';
+function fileStem(name) {
+  const cleaned = name.trim().replace(/(?:\.json)+$/i, '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').replace(/[. ]+$/, '');
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(cleaned) ? '_' + cleaned : cleaned;
 }
 
 function download(blob, filename) {
@@ -566,12 +466,42 @@ function download(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-function saveProject() {
-  const filename = `${fileStem()}.json`;
+function openSaveDialog() {
+  if (saveDialog.open) return;
+  projectName.setCustomValidity('');
+  projectName.value = state.name;
+  saveDialog.showModal();
+  projectName.select();
+}
+
+function saveProject(event) {
+  event.preventDefault();
+  const name = fileStem(projectName.value);
+  if (!name) {
+    projectName.setCustomValidity('Enter a file name.');
+    projectName.reportValidity();
+    return;
+  }
+  const filename = `${name}.json`;
   download(new Blob([JSON.stringify(state.figure, null, 2) + '\n'], { type: 'application/json' }), filename);
+  state.name = name;
   state.saved = JSON.stringify(state.figure);
-  refresh();
+  saveDialog.close();
+  updateDirtyIndicator();
   showStatus(`Downloaded ${filename}`);
+}
+
+async function exportFile(kind) {
+  $('#export-menu').open = false;
+  const filename = `${fileStem(state.name || untitledName) || 'hekschem'}.${kind}`;
+  if (kind === 'pdf') showStatus('Preparing PDF…');
+  const file = await exportFigure(state.figure, kind, filename);
+  if (file) {
+    download(file, filename);
+    showStatus(`Downloaded ${filename}`);
+  } else {
+    showStatus('Choose Save as PDF in the print dialog.');
+  }
 }
 
 function canReplaceProject() {
@@ -590,48 +520,6 @@ function changeProject(figure, name) {
   fit();
 }
 
-function exportImage() {
-  const box = bounds();
-  const output = svg('svg', {
-    viewBox: `${box.x} ${box.y} ${box.width} ${box.height}`, width: `${box.width * 2.5}mm`, height: `${box.height * 2.5}mm` });
-  output.append(svg('rect', { ...box, fill: '#ffffff' }));
-  renderFigure(output, state.figure, { print: true });
-  return { output, box };
-}
-
-async function exportFile(kind) {
-  $('#export-menu').open = false;
-  const filename = `${fileStem()}.${kind}`;
-  if (kind === 'tex') {
-    download(new Blob([exportTex(state.figure)], { type: 'text/plain' }), filename);
-  } else {
-    const { output, box } = exportImage();
-    const serialize = () => new Blob([new XMLSerializer().serializeToString(output)], { type: 'image/svg+xml;charset=utf-8' });
-    if (kind === 'svg') download(serialize(), filename);
-    else {
-      const density = Math.min(600 * 2.5 / 25.4, 4096 / Math.max(box.width, box.height));
-      const raster = document.createElement('canvas');
-      raster.width = Math.max(1, Math.ceil(box.width * density));
-      raster.height = Math.max(1, Math.ceil(box.height * density));
-      output.setAttribute('width', raster.width);
-      output.setAttribute('height', raster.height);
-      const url = URL.createObjectURL(serialize());
-      try {
-        const image = new Image();
-        image.src = url;
-        await image.decode();
-        raster.getContext('2d').drawImage(image, 0, 0, raster.width, raster.height);
-        const png = await new Promise(resolve => raster.toBlob(resolve, 'image/png'));
-        if (!png) throw new Error('The browser could not create a PNG.');
-        download(png, filename);
-      } finally {
-        URL.revokeObjectURL(url);
-      }
-    }
-  }
-  showStatus(`Downloaded ${filename}`);
-}
-
 $('#file-input').addEventListener('change', async event => {
   const file = event.target.files[0];
   event.target.value = '';
@@ -648,15 +536,31 @@ for (const button of document.querySelectorAll('button[data-mode]')) button.addE
 for (const button of document.querySelectorAll('[data-export]')) button.addEventListener('click', () =>
   exportFile(button.dataset.export).catch(error => showStatus(error.message || 'Export failed.')));
 $('#symbol-search').addEventListener('input', buildLibrary);
-$('#new-file').addEventListener('click', () => { if (canReplaceProject()) changeProject(emptyFigure(), 'Untitled schematic'); });
+$('#new-file').addEventListener('click', () => { if (canReplaceProject()) changeProject(emptyFigure(), ''); });
 $('#open-file').addEventListener('click', () => $('#file-input').click());
-$('#save-file').addEventListener('click', saveProject);
+$('#save-file').addEventListener('click', openSaveDialog);
+$('#save-project-form').addEventListener('submit', saveProject);
+$('#cancel-save').addEventListener('click', () => saveDialog.close());
+projectName.addEventListener('input', () => projectName.setCustomValidity(''));
 $('#undo').addEventListener('click', () => undo());
 $('#redo').addEventListener('click', () => undo(true));
 $('#rotate').addEventListener('click', () => manipulate(false));
 $('#flip').addEventListener('click', () => manipulate(true));
 $('#preview').addEventListener('click', togglePreview);
 $('#fit').addEventListener('click', fit);
+for (const [value, font] of Object.entries(schematicFonts)) {
+  const option = html('option', font.name);
+  option.value = value;
+  fontPicker.append(option);
+}
+fontPicker.addEventListener('change', () => {
+  remember();
+  state.figure.font = fontPicker.value;
+  updateFont();
+  updateHistoryControls();
+  if (state.preview) fit();
+});
+document.fonts.addEventListener('loadingdone', () => { if (state.preview) fit(); });
 $('#zoom-in').addEventListener('click', () => zoomAt(1.2, [stage.clientWidth / 2, stage.clientHeight / 2]));
 $('#zoom-out').addEventListener('click', () => zoomAt(1 / 1.2, [stage.clientWidth / 2, stage.clientHeight / 2]));
 $('#library-toggle').addEventListener('click', () => {
@@ -671,19 +575,68 @@ $('#theme').addEventListener('click', () => {
   $('#theme use').setAttribute('href', dark ? '#i-sun' : '#i-moon');
 });
 
+function editingText(target) {
+  return target.closest?.('input, textarea, select, [contenteditable]');
+}
+
+for (const eventName of ['copy', 'cut']) {
+  document.addEventListener(eventName, event => {
+    if (!event.clipboardData || state.preview || !state.selection.length || editingText(event.target) ||
+      document.querySelector('dialog[open]') || document.getSelection()?.isCollapsed === false) return;
+    const fragment = copySelection(state.figure, state.selection);
+    event.clipboardData.setData('text/plain', JSON.stringify({ type: clipboardType, ...fragment }));
+    event.preventDefault();
+    if (eventName === 'cut') removeSelection();
+    showStatus(eventName === 'cut' ? 'Selection cut' : 'Selection copied');
+  });
+}
+
+document.addEventListener('paste', event => {
+  if (!event.clipboardData || state.preview || editingText(event.target) || document.querySelector('dialog[open]')) return;
+  let fragment;
+  try {
+    const raw = event.clipboardData.getData('text/plain');
+    if (JSON.parse(raw)?.type !== clipboardType) return;
+    fragment = readFigure(raw);
+  } catch {
+    return;
+  }
+  if (!fragment.devices.length && !fragment.wires.length && !fragment.notes.length) return;
+  event.preventDefault();
+  const point = state.pointer ?? [stage.clientWidth / 2, stage.clientHeight / 2];
+  remember();
+  state.selection = pasteSelection(state.figure, fragment, snap(point));
+  setMode('select');
+  showStatus('Selection pasted');
+});
+
 document.addEventListener('keydown', event => {
-  if (event.target.matches?.('input, textarea, select') || $('#help-dialog').open) return;
+  if (document.querySelector('dialog[open]')) return;
   const key = event.key.toLowerCase();
   const control = event.ctrlKey || event.metaKey;
-  if (control && ['s', 'o', 'z', 'y'].includes(key)) {
+  if (control && key === 's') {
     event.preventDefault();
-    if (key === 's') saveProject();
-    else if (key === 'o') $('#file-input').click();
+    openSaveDialog();
+    return;
+  }
+  if (editingText(event.target)) return;
+  if (control && ['o', 'z', 'y'].includes(key)) {
+    event.preventDefault();
+    if (key === 'o') $('#file-input').click();
     else undo(key === 'y' || event.shiftKey);
   } else if (!control && key === 'escape') {
+    if (state.gesture?.keyboard) {
+      cancelKeyboardMove();
+      return;
+    }
     if (state.mode === 'select') state.selection = [];
     state.gesture = null;
     setMode('select');
+  } else if (!control && key === 'm') {
+    startKeyboardMove();
+  } else if (key === 'enter' && state.gesture?.keyboard) {
+    event.preventDefault();
+    placeKeyboardMove(state.pointer);
   } else if (!control && key === 'w') {
     if (state.mode === 'wire' && state.route.length) finishWire();
     else { setMode('wire'); if (state.pointer) state.route = [snap(state.pointer)]; }
@@ -699,7 +652,7 @@ document.addEventListener('keydown', event => {
   else if (!control && key === 'j' && state.mode === 'select' && state.pointer && !state.preview) {
     const point = snap(state.pointer);
     if (connectionAt(state.figure, point)) { remember(); toggleJunction(state.figure, point); state.selection = []; refresh(); }
-  } else if (!control && key === 'q') { $('.property-form input')?.focus(); }
+  } else if (!control && key === 'q') { $('#selection-details [name="label"]')?.focus(); }
   else if (key === 'delete') removeSelection();
 });
 

@@ -1,7 +1,9 @@
 import { symbols } from './symbols.js';
+import { fontKey } from './fonts.js';
 
-export const emptyFigure = () => ({ version: 2, devices: [], wires: [], notes: [], junctions: [] });
+export const emptyFigure = font => ({ version: 2, font: fontKey(font), devices: [], wires: [], notes: [], junctions: [] });
 export const pointKey = ([x, y]) => `${x},${y}`;
+export const refKey = ({ kind, index }) => `${kind}:${index}`;
 export const wireKey = ([a, b]) => `${pointKey(a)}:${pointKey(b)}`;
 export const equal = (a, b) => a[0] === b[0] && a[1] === b[1];
 export const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
@@ -149,6 +151,78 @@ export function moveGroup(figure, selection, delta) {
     targets.some(target => wire.every(p => onSegment(p, target))) ? [{ kind: 'wire', index }] : []));
 }
 
+export function copySelection(figure, selection) {
+  const fragment = emptyFigure(figure.font);
+  const devices = new Set(selection.filter(ref => ref.kind === 'device').map(ref => ref.index));
+  for (const { kind, index } of selection) {
+    if (kind === 'device') fragment.devices.push(figure.devices[index]);
+    else if (kind === 'wire') fragment.wires.push(figure.wires[index]);
+    else if (kind === 'note') fragment.notes.push(figure.notes[index]);
+    else if (kind === 'device-label' && !devices.has(index)) {
+      const device = figure.devices[index];
+      if (device.text) fragment.notes.push({ at: deviceLabel(device).at.map(Math.round), text: device.text,
+        style: device.style, arrow: false, rotation: 0, flipped: false });
+    }
+  }
+  fragment.junctions = figure.junctions.filter(point =>
+    fragment.wires.filter(wire => wire.some(end => equal(end, point))).length > 1);
+  return structuredClone(fragment);
+}
+
+export function deleteSelection(figure, selection) {
+  const selected = new Set(selection.map(refKey));
+  const removedEnds = new Set();
+  figure.wires = figure.wires.filter((wire, index) => {
+    if (!selected.has(`wire:${index}`)) return true;
+    for (const point of wire) removedEnds.add(pointKey(point));
+    return false;
+  });
+  figure.devices = figure.devices.flatMap((device, index) => {
+    if (selected.has(`device:${index}`)) return [];
+    return [selected.has(`device-label:${index}`) ? { ...device, text: '' } : device];
+  });
+  figure.notes = figure.notes.filter((_, index) => !selected.has(`note:${index}`));
+  if (removedEnds.size) {
+    const remainingEnds = new Set([...figure.wires.flat(), ...allPins(figure)].map(pointKey));
+    figure.junctions = figure.junctions.filter(point => {
+      const key = pointKey(point);
+      return !removedEnds.has(key) || remainingEnds.has(key);
+    });
+  }
+}
+
+export function pasteSelection(figure, fragment, at) {
+  const anchor = fragment.devices[0]?.at ?? fragment.notes[0]?.at ?? fragment.wires[0]?.[0];
+  if (!anchor) return [];
+  const occupied = new Set([...figure.devices.map(device => device.at), ...figure.notes.map(note => note.at),
+    ...figure.wires.flat()].map(pointKey));
+  while (occupied.has(pointKey(at))) at = add(at, [1, 1]);
+  const delta = [at[0] - anchor[0], at[1] - anchor[1]];
+  const offset = point => add(point, delta);
+  const routes = fragment.wires.map(wire => wire.map(offset));
+  const selected = [];
+
+  for (const device of fragment.devices) {
+    selected.push({ kind: 'device', index: figure.devices.length });
+    addDevice(figure, { ...device, at: offset(device.at) });
+  }
+  for (const note of fragment.notes) {
+    selected.push({ kind: 'note', index: figure.notes.length });
+    figure.notes.push({ ...note, at: offset(note.at) });
+  }
+  const marks = new Set(figure.junctions.map(pointKey));
+  for (const point of fragment.junctions.map(offset)) {
+    if (!marks.has(pointKey(point))) {
+      figure.junctions.push(point);
+      marks.add(pointKey(point));
+      splitAt(figure, point);
+    }
+  }
+  for (const route of routes) addWire(figure, route);
+  return selected.concat(figure.wires.flatMap((wire, index) =>
+    routes.some(route => wire.every(point => onSegment(point, route))) ? [{ kind: 'wire', index }] : []));
+}
+
 export function newDevice(figure, kind, at, rotation = 0, flipped = false) {
   const { prefix, defaultLabel } = symbols[kind];
   const used = new Set(figure.devices.map(device => device.text));
@@ -165,7 +239,10 @@ function validatePoint(value) {
 export function readFigure(raw) {
   const data = JSON.parse(raw);
   if (!data || ![1, 2].includes(data.version)) throw new Error('Unsupported HekSchem project format.');
-  const figure = emptyFigure();
+  if (![data.devices, data.wires, data.notes, data.junctions].every(Array.isArray)) {
+    throw new Error('The project must contain lists of devices, wires, labels, and junctions.');
+  }
+  const figure = emptyFigure(data.font);
   const label = item => {
     const { math, ...rest } = item;
     const style = data.version === 1 ? (math ? 'latex' : 'plain') : item.style;
@@ -174,16 +251,17 @@ export function readFigure(raw) {
     return { ...rest, style, at: validatePoint(item.at) };
   };
   figure.devices = data.devices.map(item => {
+    if (!item || typeof item !== 'object') throw new Error('Invalid device.');
     if (!Object.hasOwn(symbols, item.kind)) throw new Error(`Unknown symbol ${item.kind}.`);
     return { ...label(item), label_shift: validatePoint(item.label_shift) };
   });
   figure.notes = data.notes.map(item => {
-    if (typeof item.arrow !== 'boolean') throw new Error('Invalid annotation.');
+    if (!item || typeof item.arrow !== 'boolean') throw new Error('Invalid annotation.');
     return label(item);
   });
-  figure.wires = data.wires.map(([a, b]) => {
-    validatePoint(a);
-    validatePoint(b);
+  figure.wires = data.wires.map(wire => {
+    if (!Array.isArray(wire) || wire.length !== 2) throw new Error('Invalid wire segment.');
+    const [a, b] = wire.map(validatePoint);
     if (equal(a, b) || (a[0] !== b[0] && a[1] !== b[1])) throw new Error('Invalid wire segment.');
     return segment(a, b);
   });
@@ -202,7 +280,7 @@ export function deviceLabel(device) {
   const upper = symbols[kind].pins.map(p => orient(p, rotation, flipped)).filter(p => p[1] === top).map(p => p[0]);
   if (!upper.length) return { at: add(base, [midpoint, top - .34]), anchor: 's' };
   const left = Math.min(...upper), right = Math.max(...upper);
-  const transistor = /^(nmos|pmos|npn|pnp)/.test(kind);
+  const transistor = /^(nmos|pmos|npn|pnp|njfet|pjfet)/.test(kind);
   const y = top - .34 + (transistor && top <= -1.5 ? (rotation % 2 === 0 ? 1.2 : .95) : 0);
   return (left + right) / 2 < midpoint || (left === midpoint && flipped)
     ? { at: add(base, [left - .34, y]), anchor: 'se' }

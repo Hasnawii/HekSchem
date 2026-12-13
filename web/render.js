@@ -1,0 +1,104 @@
+import { svg } from './dom.js';
+import { fontStack, schematicFonts } from './fonts.js';
+import { previewRuns } from './format.js';
+import { arrowShapes, deviceLabel, junctionPoints, noteLabel, refKey, transform } from './model.js';
+import { symbols } from './symbols.js';
+
+const normalStroke = .078;
+const selectedStroke = .13;
+export const millimetresPerGridStep = 2.5;
+
+export function drawPath(parent, points, color, fill = false, width = normalStroke, dash = '') {
+  const attributes = { points: points.map(p => p.join(',')).join(' '), fill: fill ? color : 'none',
+    stroke: fill ? 'none' : color, 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+  if (dash) attributes['stroke-dasharray'] = dash;
+  parent.append(svg(fill ? 'polygon' : 'polyline', attributes));
+}
+
+export function circle(parent, [cx, cy], r, fill, outline = 'none', width = normalStroke) {
+  parent.append(svg('circle', { cx, cy, r, fill, stroke: outline, 'stroke-width': width }));
+}
+
+export function symbolDrawing(parent, kind, place, color, paper, { thumbnail = false, width = normalStroke } = {}) {
+  if (kind === 'port') circle(parent, place([0, 0]), thumbnail ? .43 : .152, paper, color, width);
+  for (const shape of symbols[kind].shapes) drawPath(parent, shape.points.map(place), color, shape.fill, width);
+}
+
+export function symbolThumbnail(kind) {
+  const points = symbols[kind].shapes.flatMap(shape => shape.points);
+  const xs = points.map(([x]) => x);
+  const ys = points.map(([, y]) => y);
+  const left = Math.min(0, ...xs), right = Math.max(0, ...xs);
+  const top = Math.min(0, ...ys), bottom = Math.max(0, ...ys);
+  const width = Math.max(2.5, right - left + .8), height = Math.max(2.5, bottom - top + .8);
+  const x = (left + right - width) / 2, y = (top + bottom - height) / 2;
+  const image = svg('svg', { viewBox: [x, y, width, height].join(' '), 'aria-hidden': 'true' });
+  symbolDrawing(image, kind, point => point, 'currentColor', 'none', { thumbnail: true });
+  return image;
+}
+
+export function drawLabel(parent, item, { at: [x, y], anchor }, color) {
+  if (!item.text) return;
+  const runs = previewRuns(item.text, item.style);
+  const above = runs.some(([, shift]) => shift < 0) ? 1.17 : .91;
+  const below = runs.some(([, shift]) => shift > 0) ? .43 : .25;
+  const baseline = y + (anchor.startsWith('s') ? -below : anchor.startsWith('n') ? above : (above - below) / 2);
+  const text = svg('text', { x, y: baseline, fill: color, 'font-size': 1.27, 'xml:space': 'preserve',
+    'text-anchor': anchor.endsWith('w') ? 'start' : anchor.endsWith('e') ? 'end' : 'middle' });
+  let previousOffset = 0;
+  for (const [value, shift] of runs) {
+    const offset = shift > 0 ? .24 : shift < 0 ? -.43 : 0;
+    const run = svg('tspan', { dy: offset - previousOffset, 'font-size': shift ? .94 : 1.27 });
+    previousOffset = offset;
+    run.textContent = value;
+    text.append(run);
+  }
+  parent.append(text);
+}
+
+const groupFor = (parent, kind, index, interactive) => {
+  const group = svg('g', interactive ? { 'data-kind': kind, 'data-index': index } : {});
+  parent.append(group);
+  return group;
+};
+
+export function renderFigure(parent, figure, { interactive = false, selected = [], print = false } = {}) {
+  parent.setAttribute('font-family', fontStack(schematicFonts[figure.font]));
+  const ink = print ? '#222' : 'var(--ink)';
+  const paper = print ? 'white' : 'var(--canvas)';
+  const selectedKeys = new Set(selected.map(refKey));
+  const selectedFor = (kind, index) => selectedKeys.has(`${kind}:${index}`);
+  const colorFor = (kind, index) => selectedFor(kind, index) ? 'var(--selection-ink)' : ink;
+  const widthFor = (kind, index) => selectedFor(kind, index) ? selectedStroke : normalStroke;
+  figure.wires.forEach((wire, i) => {
+    const group = groupFor(parent, 'wire', i, interactive);
+    if (interactive) drawPath(group, wire, 'transparent', false, .46);
+    drawPath(group, wire, colorFor('wire', i), false, widthFor('wire', i));
+  });
+  figure.devices.forEach((device, i) => {
+    const group = groupFor(parent, 'device', i, interactive);
+    if (interactive) {
+      // A small center target makes hollow symbols selectable without hitting a lead.
+      group.append(svg('rect', { x: device.at[0] - .58, y: device.at[1] - .58, width: 1.16, height: 1.16, fill: 'transparent' }));
+    }
+    symbolDrawing(group, device.kind, point => transform(device, point), colorFor('device', i), paper,
+      { width: widthFor('device', i) });
+    if (device.text) {
+      const label = groupFor(parent, 'device-label', i, interactive);
+      drawLabel(label, device, deviceLabel(device), colorFor(selectedFor('device', i) ? 'device' : 'device-label', i));
+    }
+  });
+  for (const point of junctionPoints(figure)) circle(parent, point, .18, ink);
+  figure.notes.forEach((note, i) => {
+    const group = groupFor(parent, 'note', i, interactive);
+    const color = colorFor('note', i);
+    for (const shape of arrowShapes(note)) drawPath(group, shape.points, color, shape.fill, widthFor('note', i));
+    drawLabel(group, note, noteLabel(note), color);
+  });
+}
+
+export function drawingBounds(drawing) {
+  const box = drawing.getBBox();
+  if (!box.width && !box.height) return { x: -8, y: -5, width: 16, height: 10 };
+  return { x: box.x - .35, y: box.y - .35, width: Math.max(.7, box.width + .7), height: Math.max(.7, box.height + .7) };
+}
