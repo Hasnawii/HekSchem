@@ -1,5 +1,5 @@
-import { arrowShapes, deviceLabel, junctionPoints, noteLabel, transform } from './model.mjs';
-import { symbols } from './symbols.mjs';
+import { arrowShapes, deviceLabel, junctionPoints, noteLabel, transform } from './model.js';
+import { symbols } from './symbols.js';
 
 const mathSymbols = Object.fromEntries('alpha beta gamma delta Delta epsilon theta lambda mu pi rho sigma tau phi omega Omega pm times cdot rightarrow'
   .split(' ').map((name, i) => [name, [...'αβγδΔεθλμπρστφωΩ±×·→'][i]]));

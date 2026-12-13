@@ -1,8 +1,8 @@
-import { symbols } from './symbols.mjs';
+import { symbols } from './symbols.js';
 import { add, addDevice, addWire, arrowShapes, connectionAt, deviceLabel, elbow, emptyFigure, equal,
   junctionPoints, moveGroup, newDevice, noteLabel, pins, readFigure, replaceDevice,
-  toggleJunction, transform } from './model.mjs';
-import { exportTex, previewRuns } from './format.mjs';
+  toggleJunction, transform } from './model.js';
+import { exportTex, previewRuns } from './format.js';
 
 const $ = selector => document.querySelector(selector);
 const stage = $('#canvas');

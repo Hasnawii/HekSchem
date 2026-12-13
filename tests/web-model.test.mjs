@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { symbols } from '../web/symbols.mjs';
-import { addDevice, addWire, emptyFigure, junctionPoints, moveGroup, newDevice, pins, readFigure, replaceDevice, toggleJunction } from '../web/model.mjs';
-import { exportTex, labelTex, previewRuns } from '../web/format.mjs';
+import { symbols } from '../web/symbols.js';
+import { addDevice, addWire, emptyFigure, junctionPoints, moveGroup, newDevice, pins, readFigure, replaceDevice, toggleJunction } from '../web/model.js';
+import { exportTex, labelTex, previewRuns } from '../web/format.js';
 
 test('each device pin makes a junction when placed on an existing wire', () => {
   for (const kind of Object.keys(symbols)) {

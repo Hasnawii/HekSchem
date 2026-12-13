@@ -1,4 +1,4 @@
-import { symbols } from './symbols.mjs';
+import { symbols } from './symbols.js';
 
 export const emptyFigure = () => ({ version: 2, devices: [], wires: [], notes: [], junctions: [] });
 export const pointKey = ([x, y]) => `${x},${y}`;

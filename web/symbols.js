@@ -1,4 +1,4 @@
-// Geometry shared with the desktop symbol library at this revision.
+// Geometry from the desktop symbol library.
 export const symbols = {
   nmos: {
     name: "NMOS", prefix: "M", defaultLabel: "",
