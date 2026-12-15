@@ -70,9 +70,19 @@ async function emulateTouch(width, height) {
   const session = await page.context().newCDPSession(page);
   await session.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await page.reload();
-  return (type, points = []) => session.send('Input.dispatchTouchEvent', {
+  const touch = (type, points = []) => session.send('Input.dispatchTouchEvent', {
     type, touchPoints: points.map(([x, y], id) => ({ x, y, id })),
   });
+  async function tapAt(point) {
+    await touch('touchStart', [point]);
+    await touch('touchEnd');
+  }
+  async function tapControl(control) {
+    const box = await control.boundingBox();
+    assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height);
+    await tapAt([box.x + box.width / 2, box.y + box.height / 2]);
+  }
+  return { touch, tapAt, tapControl };
 }
 
 async function downloadFrom(control, filename) {
@@ -205,7 +215,7 @@ test('the toolbar Pan button drags the canvas in the editor and Figure Preview',
 });
 
 test('tablet pinch and two-finger pan adjust the view while taps still draw', async () => {
-  const touch = await emulateTouch(1024, 768);
+  const { touch, tapAt } = await emulateTouch(1024, 768);
   const device = page.locator('#art [data-kind="device"]');
   const resistor = page.locator('[data-symbol="resistor"]');
   const pair = ([x, y], halfGap) => [[x - halfGap, y], [x + halfGap, y]];
@@ -218,8 +228,7 @@ test('tablet pinch and two-finger pan adjust the view while taps still draw', as
     }, { x, y, screenX, screenY, scale });
   }
   async function tap(x, y) {
-    await touch('touchStart', [await screenPoint(x, y)]);
-    await touch('touchEnd');
+    await tapAt(await screenPoint(x, y));
   }
 
   await resistor.click();
@@ -286,7 +295,7 @@ test('tablet pinch and two-finger pan adjust the view while taps still draw', as
 
 for (const [type, width, height] of [['phone', 390, 844], ['portrait tablet', 820, 1050], ['landscape tablet', 1024, 768]]) {
   test(`${type} toolbar deletes the touch selection and Undo restores it`, async () => {
-    const touch = await emulateTouch(width, height);
+    const { tapAt, tapControl } = await emulateTouch(width, height);
     const toolbar = page.getByRole('navigation', { name: 'Editor toolbar' });
     const deleteButton = toolbar.getByRole('button', { name: 'Delete', exact: true });
     const library = page.locator('#library');
@@ -295,17 +304,6 @@ for (const [type, width, height] of [['phone', 390, 844], ['portrait tablet', 82
     const properties = page.getByRole('button', { name: 'Properties', exact: true });
     const inspector = page.locator('#selection-properties');
     const devices = page.locator('#art [data-kind="device"]');
-
-    async function tapAt(point) {
-      await touch('touchStart', [point]);
-      await touch('touchEnd');
-    }
-
-    async function tapControl(control) {
-      const box = await control.boundingBox();
-      assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height);
-      await tapAt([box.x + box.width / 2, box.y + box.height / 2]);
-    }
 
     async function placeFromLibrary(kind, x) {
       if (type === 'phone') await tapControl(libraryToggle);
@@ -351,6 +349,52 @@ for (const [type, width, height] of [['phone', 390, 844], ['portrait tablet', 82
     }
   });
 }
+
+test('tablet clipboard buttons renumber copies and preserve cut device names', async () => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      async writeText() { throw new DOMException('Clipboard access denied', 'NotAllowedError'); },
+    } });
+  });
+  const { tapAt, tapControl } = await emulateTouch(820, 1050);
+  const toolbar = page.getByRole('navigation', { name: 'Editor toolbar' });
+  const cut = toolbar.getByRole('button', { name: 'Cut', exact: true });
+  const copy = toolbar.getByRole('button', { name: 'Copy', exact: true });
+  const paste = toolbar.getByRole('button', { name: 'Paste', exact: true });
+  for (const button of [cut, copy, paste]) {
+    assert.equal(await button.isEnabled(), false);
+    assert((await button.boundingBox()).height >= 44);
+  }
+
+  const nmos = page.locator('[data-symbol="nmos"]');
+  for (const x of [-4, 3]) {
+    await tapControl(nmos);
+    await tapAt(await screenPoint(x, -1));
+  }
+  const names = () => page.locator('#art [data-kind="device-label"] text').allTextContents();
+  assert.deepEqual(await names(), ['M1', 'M2']);
+
+  for (const [x, expected] of [[-4, ['M1', 'M2', 'M3']], [3, ['M1', 'M2', 'M3', 'M4']]]) {
+    await tapAt(await screenPoint(x, -1));
+    assert.equal(await copy.isEnabled(), true);
+    await tapControl(copy);
+    await page.getByText('Selection copied', { exact: true }).waitFor();
+    assert.equal(await paste.isEnabled(), true);
+    await tapControl(paste);
+    await page.getByText('Selection pasted', { exact: true }).waitFor();
+    assert.deepEqual(await names(), expected);
+  }
+  await tapControl(cut);
+  await page.getByText('Selection cut', { exact: true }).waitFor();
+  assert.deepEqual(await names(), ['M1', 'M2', 'M3']);
+  assert.equal(await cut.isEnabled(), false);
+  await tapControl(paste);
+  await page.getByText('Selection pasted', { exact: true }).waitFor();
+  assert.deepEqual(await names(), ['M1', 'M2', 'M3', 'M4']);
+
+  await tapControl(toolbar.getByRole('button', { name: 'Figure Preview', exact: true }));
+  for (const button of [cut, copy, paste]) assert.equal(await button.isEnabled(), false);
+});
 
 test('CircuiTikZ flags an unsupported imported label and accepts the edited project', async () => {
   const figure = emptyFigure();

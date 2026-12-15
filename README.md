@@ -21,14 +21,14 @@ To draw a shared supply rail, place two or more upright **Supply** symbols at th
 | Zoom | Scroll or pinch on the canvas. |
 | Edit an object | Use **Selection** to edit its name, label format, position, or orientation. |
 | Delete the selection | Click **Delete** in the toolbar or press **Backspace** or **Delete**. |
-| Cut, copy, and paste | **Ctrl+X**, **Ctrl+C**, and **Ctrl+V** |
+| Cut, copy, and paste | Use the toolbar buttons or press **Ctrl+X**, **Ctrl+C**, or **Ctrl+V**. |
 | Undo and redo | **Ctrl+Z** and **Ctrl+Shift+Z** |
 
 The **Keyboard shortcuts** button lists the remaining controls. On macOS, use **Command** for shortcuts that use **Ctrl**.
 
 On phones, use the library button to choose a drawing tool or symbol. On narrow screens, select an object and tap **Properties** to edit it.
 
-Pasted copies get the next available device numbers. For example, copying `M_1` and `M_2` gives `M_3` and `M_4` if those numbers are free. Custom names and standalone labels keep their text.
+The toolbar stores cut and copied objects in the current editor tab, so Paste works even when system clipboard access is unavailable. Pasted copies get the next available device numbers. For example, copying `M_1` and `M_2` gives `M_3` and `M_4` if those numbers are free. Custom names and standalone labels keep their text.
 
 The library groups transistors, passives, diodes, sources and terminals, switches, and amplifiers and blocks. It includes N- and P-channel JFETs, LEDs, Zener and Schottky diodes, polarized capacitors, potentiometers, transformers, single cells, two-cell batteries, AC voltage sources, and SPST and SPDT switches.
 

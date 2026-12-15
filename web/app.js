@@ -18,6 +18,9 @@ const overlay = $('#overlay');
 const workspace = $('#workspace');
 const libraryToggle = $('#library-toggle');
 const propertiesToggle = $('#properties-toggle');
+const cutButton = $('#cut-selection');
+const copyButton = $('#copy-selection');
+const pasteButton = $('#paste-selection');
 const compactLayout = window.matchMedia('(max-width: 1024px)');
 const phoneLayout = window.matchMedia('(max-width: 660px)');
 const saveDialog = $('#save-dialog');
@@ -40,6 +43,7 @@ const state = {
 let statusTimer;
 let overlayFrame;
 let spaceHeld = false;
+let editorClipboard = null;
 const touches = new Map();
 let touchView = null;
 
@@ -145,6 +149,11 @@ function updateHistoryControls() {
   updateDirtyIndicator();
 }
 
+function updateClipboardControls() {
+  cutButton.disabled = copyButton.disabled = state.preview || !state.selection.length;
+  pasteButton.disabled = state.preview || !editorClipboard;
+}
+
 function setLibraryOpen(open) {
   workspace.classList.toggle('hide-library', !open);
   libraryToggle.setAttribute('aria-pressed', String(open));
@@ -181,6 +190,7 @@ function refresh() {
     (ref?.kind === 'note' && state.figure.notes[ref.index]?.arrow));
   $('#rotate').disabled = $('#flip').disabled = !canOrient;
   updateHistoryControls();
+  updateClipboardControls();
   updateFont();
   $('#preview').setAttribute('aria-pressed', String(state.preview));
   const selection = state.preview ? [] : state.selection;
@@ -734,15 +744,46 @@ function releasePanKey() {
   stage.classList.remove('pan-ready');
 }
 
+const hasClipboardObjects = fragment => fragment.devices.length || fragment.wires.length || fragment.notes.length;
+
+function copyObjects(cut, writeText) {
+  const fragment = copySelection(state.figure, state.selection);
+  if (!hasClipboardObjects(fragment)) return;
+  editorClipboard = { fragment, renumber: !cut };
+  writeText(JSON.stringify({ type: clipboardType, cut, ...fragment }));
+  if (cut) removeSelection();
+  else updateClipboardControls();
+  showStatus(cut ? 'Selection cut' : 'Selection copied');
+}
+
+function pasteObjects(clipboard) {
+  if (state.preview || !clipboard) return;
+  const { fragment, renumber } = clipboard;
+  const point = state.pointer ?? [stage.clientWidth / 2, stage.clientHeight / 2];
+  remember();
+  state.selection = pasteSelection(state.figure, fragment, snap(point), { renumber, gridStep: state.gridStep });
+  editorClipboard = clipboard;
+  setMode('select');
+  showStatus('Selection pasted');
+}
+
+function writeSystemClipboard(text) {
+  // The editor clipboard still works when the browser denies system clipboard access.
+  navigator.clipboard?.writeText?.(text).catch(() => {});
+}
+
+cutButton.addEventListener('click', () => copyObjects(true, writeSystemClipboard));
+copyButton.addEventListener('click', () => copyObjects(false, writeSystemClipboard));
+pasteButton.addEventListener('click', () => pasteObjects(editorClipboard));
+
 for (const eventName of ['copy', 'cut']) {
   document.addEventListener(eventName, event => {
     if (!event.clipboardData || state.preview || !state.selection.length || editingText(event.target) ||
       document.querySelector('dialog[open]') || document.getSelection()?.isCollapsed === false) return;
-    const fragment = copySelection(state.figure, state.selection);
-    event.clipboardData.setData('text/plain', JSON.stringify({ type: clipboardType, cut: eventName === 'cut', ...fragment }));
-    event.preventDefault();
-    if (eventName === 'cut') removeSelection();
-    showStatus(eventName === 'cut' ? 'Selection cut' : 'Selection copied');
+    copyObjects(eventName === 'cut', text => {
+      event.clipboardData.setData('text/plain', text);
+      event.preventDefault();
+    });
   });
 }
 
@@ -757,13 +798,9 @@ document.addEventListener('paste', event => {
   } catch {
     return;
   }
-  if (!fragment.devices.length && !fragment.wires.length && !fragment.notes.length) return;
+  if (!hasClipboardObjects(fragment)) return;
   event.preventDefault();
-  const point = state.pointer ?? [stage.clientWidth / 2, stage.clientHeight / 2];
-  remember();
-  state.selection = pasteSelection(state.figure, fragment, snap(point), { renumber, gridStep: state.gridStep });
-  setMode('select');
-  showStatus('Selection pasted');
+  pasteObjects({ fragment, renumber });
 });
 
 document.addEventListener('keydown', event => {
