@@ -4,7 +4,7 @@ SchemHek is a browser-based circuit schematic editor for documentation. It start
 
 ## Open the editor
 
-Anyone can open the editor in a modern browser. It works without an installation, a GitHub account, or a copy of this repository. [Launch SchemHek](https://hasnawii.github.io/HekSchem/)
+Anyone can open the editor in a modern browser. It works without an installation, a GitHub account, or a copy of this repository. [Launch SchemHek](https://hasnawii.github.io/SchemHek/)
 
 ## Draw and save
 
