@@ -4,15 +4,7 @@ HekSchem is a browser editor for drawing circuit schematics for papers and prese
 
 ## Open the editor
 
-Open the hosted editor from any modern browser. [Launch HekSchem](https://hasnawii.github.io/HekSchem/)
-
-For a local preview, run this command from the repository root and open [the local editor](http://127.0.0.1:8765/). Python serves the files for this preview. The editor itself runs as HTML, CSS, and JavaScript.
-
-```sh
-python -m http.server 8765 --bind 127.0.0.1 --directory web
-```
-
-The **Publish HekSchem** workflow deploys [`web/`](web/) to GitHub Pages when started from the repository's **Actions** tab. To host another copy, serve the contents of `web/` from any static web host.
+Anyone can open the editor in a modern browser. It works without an installation, a GitHub account, or a copy of this repository. [Launch HekSchem](https://hasnawii.github.io/HekSchem/)
 
 ## Draw and save
 
@@ -55,4 +47,11 @@ node --test
 - [`web/render.js`](web/render.js) draws the canvas and export artwork. [`web/format.js`](web/format.js), [`web/export.js`](web/export.js), and [`web/pdf.js`](web/pdf.js) handle label formatting and file export.
 - [`tests/`](tests/) covers connections, editing, project compatibility, labels, and export. GitHub Actions runs the suite on pushes to `main` and pull requests.
 
-PDF uses jsPDF 4.2.1. Label fonts are from DejaVu 2.37. The bundled files and licenses are in [`web/vendor/`](web/vendor/). [jsPDF release](https://github.com/parallax/jsPDF/releases/tag/v4.2.1) · [DejaVu release](https://github.com/dejavu-fonts/dejavu-fonts/releases/tag/version_2_37)
+### Publishing updates
+
+When a push to `main` changes `web/` or the publishing workflow, **Publish HekSchem** runs the tests and publishes the site to GitHub Pages if they pass. Changes to this README appear on GitHub as soon as they are pushed. To republish manually, run **Publish HekSchem** from the **Actions** tab. [Publishing workflow](.github/workflows/pages.yml)
+
+### Third-party licenses
+
+- **jsPDF 4.2.1** generates vector PDFs. The site includes the unmodified MIT-licensed browser bundle and its third-party notices. [jsPDF release](https://github.com/parallax/jsPDF/releases/tag/v4.2.1) · [MIT license](web/vendor/jsPDF-LICENSE.txt) · [Bundled notices](web/vendor/jsPDF-BUNDLED-LICENSES.txt)
+- **DejaVu 2.37** provides the schematic label fonts. The site includes the unmodified Serif, Sans, and Sans Mono fonts with their upstream license and attribution. [DejaVu release](https://github.com/dejavu-fonts/dejavu-fonts/releases/tag/version_2_37) · [Font license](web/vendor/DejaVu-LICENSE.txt)
