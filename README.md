@@ -4,13 +4,15 @@ HekSchem is a browser editor for drawing circuit schematics for papers and prese
 
 ## Open the editor
 
-Run this command from the repository root, then open [HekSchem](http://127.0.0.1:8765/) in your browser. Python serves the files for this preview. The editor itself runs as HTML, CSS, and JavaScript.
+Open the hosted editor from any modern browser. [Launch HekSchem](https://hasnawii.github.io/HekSchem/)
+
+For a local preview, run this command from the repository root and open [the local editor](http://127.0.0.1:8765/). Python serves the files for this preview. The editor itself runs as HTML, CSS, and JavaScript.
 
 ```sh
 python -m http.server 8765 --bind 127.0.0.1 --directory web
 ```
 
-For a hosted copy, serve the contents of [`web/`](web/) from a static web host. The repository includes a manually triggered **Publish HekSchem** workflow for GitHub Pages. A Pages site can be public even when its repository is private. [GitHub Pages visibility](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site)
+The **Publish HekSchem** workflow deploys [`web/`](web/) to GitHub Pages when started from the repository's **Actions** tab. To host another copy, serve the contents of `web/` from any static web host.
 
 ## Draw and save
 
