@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="A browser-based circuit schematic editor for documentation.">
   <title>SchemHek</title>
-  <link rel="stylesheet" href="./style.css?v=9">
-  <script type="module" src="./app.js?v=11"></script>
+  <link rel="stylesheet" href="./style.css?v=10">
+  <script type="module" src="./app.js?v=12"></script>
 </head>
 <body>
   <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="i-select" viewBox="0 0 24 24"><path d="m5 3 14 10-7 1-3 6z"/></symbol>
     <symbol id="i-pan" viewBox="0 0 24 24"><path d="M8 14V7.5a1.5 1.5 0 0 1 3 0V5a1.5 1.5 0 0 1 3 0v2a1.5 1.5 0 0 1 3 0v2a1.5 1.5 0 0 1 3 0v5a7 7 0 0 1-7 7h-1a5 5 0 0 1-4-2l-4-5a1.5 1.5 0 0 1 2.3-1.9L8 14m3-6.5V11m3-4v4m3-2v3"/></symbol>
+    <symbol id="i-delete" viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6"/></symbol>
     <symbol id="i-new" viewBox="0 0 24 24"><path d="M13 3H6v18h12V8zM13 3v5h5M12 11v6m-3-3h6"/></symbol>
     <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 19V6h7l2 2h9v3M3 19l3-8h16l-3 8z"/></symbol>
     <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4h12l3 3v13H4V4zM8 4v6h8V4M8 20v-6h8v6"/></symbol>
@@ -42,28 +43,29 @@
   <div class="toolbar">
     <nav class="toolbar-tools" aria-label="Editor toolbar">
       <div class="tool-group">
-        <button class="icon-button" id="library-toggle" aria-label="Toggle library" aria-pressed="true" title="Toggle library"><svg><use href="#i-panel"/></svg></button>
+        <button class="icon-button" id="library-toggle" aria-label="Toggle library" aria-controls="library" aria-pressed="true" title="Toggle library"><svg><use href="#i-panel"/></svg></button>
         <button class="icon-button" id="new-file" aria-label="New schematic" title="New schematic"><svg><use href="#i-new"/></svg></button>
         <button class="icon-button" id="open-file" aria-label="Open project" title="Open project (Ctrl+O)"><svg><use href="#i-open"/></svg></button>
         <button class="icon-button" id="save-file" aria-label="Save project" title="Save project (Ctrl+S)"><svg><use href="#i-save"/></svg></button>
         <input id="file-input" type="file" accept=".json,application/json" hidden>
       </div>
       <div class="tool-group">
-        <button class="button" data-mode="select" aria-pressed="true" title="Select (Esc)"><svg><use href="#i-select"/></svg>Select</button>
-        <button class="button" data-mode="pan" aria-pressed="false" title="Drag the canvas"><svg><use href="#i-pan"/></svg>Pan</button>
+        <button class="button" data-mode="select" aria-label="Select" aria-pressed="true" title="Select (Esc)"><svg><use href="#i-select"/></svg><span class="tool-label">Select</span></button>
+        <button class="button" data-mode="pan" aria-label="Pan" aria-pressed="false" title="Drag the canvas"><svg><use href="#i-pan"/></svg><span class="tool-label">Pan</span></button>
+        <button class="button" id="delete-selection" title="Delete selected objects (Delete or Backspace)" disabled><svg aria-hidden="true"><use href="#i-delete"/></svg>Delete</button>
         <button class="icon-button" id="undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled><svg><use href="#i-undo"/></svg></button>
         <button class="icon-button" id="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled><svg><use href="#i-redo"/></svg></button>
       </div>
       <div class="tool-group">
-        <button class="button" id="rotate" title="Rotate (R)" disabled><svg><use href="#i-rotate"/></svg>Rotate</button>
-        <button class="button" id="flip" title="Flip horizontally (Shift+F)" disabled><svg><use href="#i-flip"/></svg>Flip</button>
+        <button class="button" id="rotate" aria-label="Rotate" title="Rotate (R)" disabled><svg><use href="#i-rotate"/></svg><span class="tool-label">Rotate</span></button>
+        <button class="button" id="flip" aria-label="Flip" title="Flip horizontally (Shift+F)" disabled><svg><use href="#i-flip"/></svg><span class="tool-label">Flip</span></button>
       </div>
       <div class="tool-group">
-        <button class="button" id="preview" aria-pressed="false" title="Figure preview (P)"><svg><use href="#i-preview"/></svg>Figure Preview</button>
+        <button class="button" id="preview" aria-label="Figure Preview" aria-pressed="false" title="Figure preview (P)"><svg><use href="#i-preview"/></svg><span class="tool-label">Figure Preview</span></button>
         <button class="icon-button" id="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><svg><use href="#i-info"/></svg></button>
       </div>
       <div class="tool-group">
-        <label class="font-control">Label font <select id="schematic-font"></select></label>
+        <label class="font-control"><span>Label font</span><select id="schematic-font" aria-label="Label font"></select></label>
       </div>
     </nav>
     <div class="toolbar-actions">
@@ -106,6 +108,7 @@
         <g id="view"><g id="art"/><g id="overlay" pointer-events="none"/></g>
       </svg>
       <div class="view-controls" role="group" aria-label="Canvas view controls">
+        <button class="button" id="properties-toggle" aria-expanded="false" aria-controls="selection-properties">Properties</button>
         <output id="grid-step" title="Grid spacing (G / Shift+G)">Grid 1</output>
         <button class="icon-button" id="zoom-out" aria-label="Zoom out"><svg><use href="#i-minus"/></svg></button>
         <output id="zoom-level">100%</output>
@@ -114,7 +117,7 @@
       </div>
     </section>
 
-    <aside class="inspector" aria-label="Selection properties">
+    <aside class="inspector" id="selection-properties" aria-label="Selection properties">
       <h2>Selection</h2>
       <div id="selection-details" class="selection-details"><p class="empty-selection">Select an object to see its properties.</p></div>
     </aside>

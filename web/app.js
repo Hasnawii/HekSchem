@@ -16,6 +16,10 @@ const stage = $('#canvas');
 const art = $('#art');
 const overlay = $('#overlay');
 const workspace = $('#workspace');
+const libraryToggle = $('#library-toggle');
+const propertiesToggle = $('#properties-toggle');
+const compactLayout = window.matchMedia('(max-width: 1024px)');
+const phoneLayout = window.matchMedia('(max-width: 660px)');
 const saveDialog = $('#save-dialog');
 const projectName = $('#project-name');
 const fontPicker = $('#schematic-font');
@@ -141,6 +145,26 @@ function updateHistoryControls() {
   updateDirtyIndicator();
 }
 
+function setLibraryOpen(open) {
+  workspace.classList.toggle('hide-library', !open);
+  libraryToggle.setAttribute('aria-pressed', String(open));
+  if (open && phoneLayout.matches) setPropertiesOpen(false);
+}
+
+function setPropertiesOpen(open) {
+  workspace.classList.toggle('show-properties', open);
+  propertiesToggle.setAttribute('aria-expanded', String(open));
+  if (open && phoneLayout.matches) setLibraryOpen(false);
+}
+
+function focusSelectionLabel(select = false) {
+  const input = $('#selection-details [name="label"]');
+  if (!input) return;
+  if (compactLayout.matches) setPropertiesOpen(true);
+  input.focus();
+  if (select) input.select();
+}
+
 function refresh() {
   art.replaceChildren();
   renderFigure(art, state.figure, { interactive: !state.preview, selected: state.preview ? [] : state.selection, print: state.preview });
@@ -160,7 +184,9 @@ function refresh() {
   updateFont();
   $('#preview').setAttribute('aria-pressed', String(state.preview));
   const selection = state.preview ? [] : state.selection;
+  $('#delete-selection').disabled = !selection.length;
   workspace.classList.toggle('has-selection', Boolean(selection.length));
+  if (!selection.length) setPropertiesOpen(false);
   renderInspector($('#selection-details'), state.figure, selection, editSelection);
   updateView();
   scheduleOverlay();
@@ -202,7 +228,10 @@ function setMode(mode, symbol = null) {
   state.route = [];
   state.rotation = 0;
   state.flipped = false;
-  if (drawingTool) state.selection = [];
+  if (drawingTool) {
+    state.selection = [];
+    if (phoneLayout.matches) setLibraryOpen(false);
+  }
   refresh();
 }
 
@@ -310,9 +339,7 @@ function clickTool(point) {
     state.figure.notes.push({ at, text: arrow ? 'I_OUT' : 'Label', style: 'simple', arrow, rotation: 0, flipped: false });
     state.selection = [{ kind: 'note', index: state.figure.notes.length - 1 }];
     setMode('select');
-    const input = $('#selection-details [name="label"]');
-    input?.focus();
-    input?.select();
+    focusSelectionLabel(true);
   }
 }
 
@@ -552,7 +579,7 @@ stage.addEventListener('pointerleave', () => { if (!state.gesture) { state.point
 stage.addEventListener('dblclick', () => {
   if (touchView || spaceHeld || state.mode === 'pan') return;
   if (state.mode === 'wire') finishWire();
-  else { const field = $('#selection-details [name="label"]'); field?.focus(); field?.select(); }
+  else focusSelectionLabel(true);
 });
 stage.addEventListener('wheel', event => { event.preventDefault(); zoomAt(event.deltaY < 0 ? 1.13 : 1 / 1.13, screenPoint(event)); }, { passive: false });
 
@@ -664,6 +691,7 @@ $('#cancel-save').addEventListener('click', () => saveDialog.close());
 projectName.addEventListener('input', () => projectName.setCustomValidity(''));
 $('#undo').addEventListener('click', () => undo());
 $('#redo').addEventListener('click', () => undo(true));
+$('#delete-selection').addEventListener('click', removeSelection);
 $('#rotate').addEventListener('click', () => manipulate(false));
 $('#flip').addEventListener('click', () => manipulate(true));
 $('#preview').addEventListener('click', togglePreview);
@@ -683,11 +711,13 @@ fontPicker.addEventListener('change', () => {
 document.fonts.addEventListener('loadingdone', () => { if (state.preview) fit(); });
 $('#zoom-in').addEventListener('click', () => zoomAt(1.2, [stage.clientWidth / 2, stage.clientHeight / 2]));
 $('#zoom-out').addEventListener('click', () => zoomAt(1 / 1.2, [stage.clientWidth / 2, stage.clientHeight / 2]));
-$('#library-toggle').addEventListener('click', () => {
-  const hidden = workspace.classList.toggle('hide-library');
-  $('#library-toggle').setAttribute('aria-pressed', String(!hidden));
-  if (state.preview) fit();
+libraryToggle.addEventListener('click', () => {
+  setLibraryOpen(workspace.classList.contains('hide-library'));
+  if (state.preview && !phoneLayout.matches) fit();
 });
+propertiesToggle.addEventListener('click', () => setPropertiesOpen(!workspace.classList.contains('show-properties')));
+phoneLayout.addEventListener('change', event => { setLibraryOpen(!event.matches); fit(); });
+compactLayout.addEventListener('change', () => setPropertiesOpen(false));
 $('#help').addEventListener('click', () => $('#help-dialog').showModal());
 $('#theme').addEventListener('click', () => {
   const dark = document.body.classList.toggle('dark');
@@ -798,7 +828,7 @@ document.addEventListener('keydown', event => {
   else if (!control && key === 'j' && state.mode === 'select' && state.pointer && !state.preview) {
     const point = wirePoint(state.pointer);
     if (connectionAt(state.figure, point)) { remember(); toggleJunction(state.figure, point); state.selection = []; refresh(); }
-  } else if (!control && key === 'q') { $('#selection-details [name="label"]')?.focus(); }
+  } else if (!control && key === 'q') focusSelectionLabel();
   else if (!control && !event.altKey && (key === 'delete' || key === 'backspace')) {
     event.preventDefault();
     removeSelection();
@@ -815,6 +845,7 @@ window.addEventListener('beforeunload', event => {
     event.returnValue = '';
   }
 });
+setLibraryOpen(!phoneLayout.matches);
 buildLibrary();
 refresh();
 fit();

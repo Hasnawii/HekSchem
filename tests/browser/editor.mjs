@@ -65,6 +65,16 @@ async function place(kind, x, y) {
   await clickAt(x, y);
 }
 
+async function emulateTouch(width, height) {
+  await page.setViewportSize({ width, height });
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await page.reload();
+  return (type, points = []) => session.send('Input.dispatchTouchEvent', {
+    type, touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+  });
+}
+
 async function downloadFrom(control, filename) {
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), control.click()]);
   assert.equal(download.suggestedFilename(), filename);
@@ -195,16 +205,9 @@ test('the toolbar Pan button drags the canvas in the editor and Figure Preview',
 });
 
 test('tablet pinch and two-finger pan adjust the view while taps still draw', async () => {
-  await page.setViewportSize({ width: 1024, height: 768 });
-  const session = await page.context().newCDPSession(page);
-  await session.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-  await page.reload();
-
+  const touch = await emulateTouch(1024, 768);
   const device = page.locator('#art [data-kind="device"]');
   const resistor = page.locator('[data-symbol="resistor"]');
-  const touch = (type, points = []) => session.send('Input.dispatchTouchEvent', {
-    type, touchPoints: points.map(([x, y], id) => ({ x, y, id })),
-  });
   const pair = ([x, y], halfGap) => [[x - halfGap, y], [x + halfGap, y]];
   const zoom = () => page.locator('#view').evaluate(view => view.getScreenCTM().a);
   async function waitForView([x, y], [screenX, screenY], scale) {
@@ -280,6 +283,74 @@ test('tablet pinch and two-finger pan adjust the view while taps still draw', as
   await preview.click();
   await waitForView([0, 0], editorCenter, wireZoom);
 });
+
+for (const [type, width, height] of [['phone', 390, 844], ['portrait tablet', 820, 1050], ['landscape tablet', 1024, 768]]) {
+  test(`${type} toolbar deletes the touch selection and Undo restores it`, async () => {
+    const touch = await emulateTouch(width, height);
+    const toolbar = page.getByRole('navigation', { name: 'Editor toolbar' });
+    const deleteButton = toolbar.getByRole('button', { name: 'Delete', exact: true });
+    const library = page.locator('#library');
+    const libraryToggle = toolbar.getByRole('button', { name: 'Toggle library' });
+    const preview = toolbar.getByRole('button', { name: 'Figure Preview', exact: true });
+    const properties = page.getByRole('button', { name: 'Properties', exact: true });
+    const inspector = page.locator('#selection-properties');
+    const devices = page.locator('#art [data-kind="device"]');
+
+    async function tapAt(point) {
+      await touch('touchStart', [point]);
+      await touch('touchEnd');
+    }
+
+    async function tapControl(control) {
+      const box = await control.boundingBox();
+      assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height);
+      await tapAt([box.x + box.width / 2, box.y + box.height / 2]);
+    }
+
+    async function placeFromLibrary(kind, x) {
+      if (type === 'phone') await tapControl(libraryToggle);
+      const symbol = library.locator(`[data-symbol="${kind}"]`);
+      await symbol.scrollIntoViewIfNeeded();
+      await tapControl(symbol);
+      assert.equal(await library.isVisible(), type !== 'phone');
+      await tapAt(await screenPoint(x, 0));
+    }
+
+    assert.equal(await deleteButton.isEnabled(), false);
+    assert((await deleteButton.boundingBox()).height >= 44);
+    assert.equal(await toolbar.evaluate(element => element.scrollWidth <= element.clientWidth), true);
+    assert.equal(await library.isVisible(), type !== 'phone');
+    const canvas = page.locator('#canvas');
+    assert((await canvas.boundingBox()).width >= width * .7);
+    await placeFromLibrary('resistor', -2);
+    await placeFromLibrary('capacitor', 4);
+    await tapAt(await screenPoint(-2, 0));
+    assert.equal(await deleteButton.isEnabled(), true);
+    assert.equal(await inspector.isVisible(), false);
+    await tapControl(properties);
+    assert.equal(await inspector.isVisible(), true);
+    assert.equal(await inspector.locator('[name="label"]').inputValue(), 'R_1');
+    await tapControl(properties);
+
+    await tapControl(preview);
+    assert.equal(await deleteButton.isEnabled(), false);
+    await tapControl(preview);
+    await tapControl(deleteButton);
+    assert.equal(await devices.count(), 1);
+    assert.deepEqual(await page.locator('#art text').allTextContents(), ['C1']);
+    assert.equal(await deleteButton.isEnabled(), false);
+
+    await tapControl(toolbar.getByRole('button', { name: 'Undo', exact: true }));
+    assert.equal(await devices.count(), 2);
+
+    if (type === 'phone') {
+      await page.setViewportSize({ width: 320, height: 720 });
+      assert.equal(await toolbar.evaluate(element => element.scrollWidth <= element.clientWidth), true);
+      const button = await deleteButton.boundingBox();
+      assert(button && button.x >= 0 && button.x + button.width <= 320);
+    }
+  });
+}
 
 test('CircuiTikZ flags an unsupported imported label and accepts the edited project', async () => {
   const figure = emptyFigure();

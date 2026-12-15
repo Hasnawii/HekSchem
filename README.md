@@ -20,11 +20,13 @@ To draw a shared supply rail, place two or more upright **Supply** symbols at th
 | Pan | Choose **Pan** and drag, hold **Space** while dragging in **Select** mode, or drag with the middle mouse button. On touchscreens, drag with two fingers. |
 | Zoom | Scroll or pinch on the canvas. |
 | Edit an object | Use **Selection** to edit its name, label format, position, or orientation. |
-| Delete the selection | **Backspace** or **Delete** |
+| Delete the selection | Click **Delete** in the toolbar or press **Backspace** or **Delete**. |
 | Cut, copy, and paste | **Ctrl+X**, **Ctrl+C**, and **Ctrl+V** |
 | Undo and redo | **Ctrl+Z** and **Ctrl+Shift+Z** |
 
 The **Keyboard shortcuts** button lists the remaining controls. On macOS, use **Command** for shortcuts that use **Ctrl**.
+
+On phones, use the library button to choose a drawing tool or symbol. On narrow screens, select an object and tap **Properties** to edit it.
 
 Pasted copies get the next available device numbers. For example, copying `M_1` and `M_2` gives `M_3` and `M_4` if those numbers are free. Custom names and standalone labels keep their text.
 
