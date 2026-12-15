@@ -1,5 +1,6 @@
-import { arrowShapes, deviceLabel, junctionPoints, noteLabel, transform } from './model.js?v=7';
-import { symbols } from './symbols.js';
+import { arrowShapes, deviceLabel, junctionPoints, noteLabel, transform } from './model.js?v=8';
+import { railLabel, railSymbolShapes, supplyRails } from './rails.js?v=8';
+import { symbols } from './symbols.js?v=8';
 import { fontKey, schematicFonts } from './fonts.js?v=7';
 
 const mathSymbols = Object.fromEntries('alpha beta gamma delta Delta epsilon theta lambda mu pi rho sigma tau phi omega Omega pm times cdot rightarrow'
@@ -82,24 +83,28 @@ export function exportTex(figure) {
   const path = ({ points, fill }) => `  \\${fill ? 'fill' : 'draw'} ${points.map(coord).join(' -- ')}${fill ? ' -- cycle' : ''};`;
   const anchors = { s: 'south', se: 'south east', sw: 'south west', e: 'east', w: 'west', n: 'north', center: 'center' };
   const { texFamily, texPackages = [] } = schematicFonts[fontKey(figure.font)];
-  const label = ({ at, anchor }, item) =>
-    `  \\node[anchor=${anchors[anchor]},inner sep=0pt] at ${coord(at)} {${labelTex(item.text, item.style, figure.font)}};`;
+  const label = ({ at, anchor }, items) => `  \\node[anchor=${anchors[anchor]},inner sep=0pt] at ${coord(at)} ` +
+    `{${items.map(item => labelTex(item.text, item.style, figure.font)).join(' / ')}};`;
   const lines = [String.raw`\documentclass[10pt,border=2pt]{standalone}`, String.raw`\usepackage{circuitikz}`,
     ...texPackages.map(name => `\\usepackage{${name}}`),
     String.raw`\begin{document}`, String.raw`\begin{circuitikz}[x=2.5mm,y=2.5mm,line width=0.55pt,line cap=round,line join=round]`,
     (texFamily ? '\\' + texFamily : '') + String.raw`\fontsize{9}{11}\selectfont`, '  % Explicit wire segments'];
   const preambleLength = lines.length;
   for (const points of figure.wires) lines.push(path({ points }));
-  for (const device of figure.devices) {
+  const rails = supplyRails(figure);
+  figure.devices.forEach((device, index) => {
+    const rail = rails.get(index);
     lines.push(`  % ${device.kind}`);
     if (device.kind === 'port') lines.push(`  \\draw[fill=white] ${coord(device.at)} circle[radius=0.38mm];`);
-    for (const shape of symbols[device.kind].shapes) lines.push(path({ ...shape, points: shape.points.map(p => transform(device, p)) }));
-    if (device.text) lines.push(label(deviceLabel(device), device));
-  }
+    const shapes = rail ? railSymbolShapes(device, rail) : symbols[device.kind].shapes;
+    for (const shape of shapes) lines.push(path({ ...shape, points: shape.points.map(p => transform(device, p)) }));
+    if (rail?.labelIndex === index) lines.push(label(railLabel(rail, device.label_shift), rail.labels));
+    else if (!rail && device.text) lines.push(label(deviceLabel(device), [device]));
+  });
   for (const p of junctionPoints(figure)) lines.push(`  \\fill ${coord(p)} circle[radius=0.45mm];`);
   for (const note of figure.notes) {
     for (const shape of arrowShapes(note)) lines.push(path(shape));
-    if (note.text) lines.push(label(noteLabel(note), note));
+    if (note.text) lines.push(label(noteLabel(note), [note]));
   }
   if (lines.length === preambleLength) lines.push(String.raw`  \path (0,0) rectangle (1,1);`);
   return lines.concat([String.raw`\end{circuitikz}`, String.raw`\end{document}`, '']).join('\n');

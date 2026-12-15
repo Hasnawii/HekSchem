@@ -138,6 +138,7 @@ h2 { font-size: 14px; margin: 0 0 9px; font-weight: 650; }
 .view-controls .icon-button { width: 26px; height: 26px; }
 .view-controls svg { width: 15px; height: 15px; }
 .view-controls output { padding-inline: 5px; min-width: 47px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11px; }
+.view-controls #grid-step { padding-inline: 7px; border-right: 1px solid var(--border); white-space: nowrap; }
 .view-controls .fit { border-left: 1px solid var(--border); border-radius: 0; }
 .empty-selection { color: var(--muted); font-size: 12px; line-height: 1.55; margin: 0; }
 .properties { margin: 0 0 13px; display: grid; grid-template-columns: minmax(68px, auto) minmax(0, 1fr); font-size: 12px; }

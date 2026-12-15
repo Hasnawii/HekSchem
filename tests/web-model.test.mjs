@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { symbols, symbolGroups } from '../web/symbols.js';
+import { supplyHead, symbols, symbolGroups } from '../web/symbols.js';
 import { schematicFonts } from '../web/fonts.js';
-import { addDevice, addWire, copySelection, deleteSelection, emptyFigure, junctionPoints, maxLabelLength, maxProjectBytes,
-  moveGroup, newDevice, pasteSelection, pins, readFigure, replaceDevice, toggleJunction } from '../web/model.js';
+import { addDevice, addWire, connectionAt, copySelection, deleteSelection, emptyFigure, junctionPoints, maxLabelLength,
+  maxProjectBytes, moveGroup, newDevice, pasteSelection, pins, readFigure, replaceDevice, snapConnection, snapToGrid,
+  toggleJunction, transform } from '../web/model.js';
+import { railLabel, supplyRails } from '../web/rails.js';
 import { exportFigure } from '../web/export.js';
 import { exportTex, labelTex, previewRuns } from '../web/format.js';
 
@@ -58,6 +60,72 @@ test('a wire crossing becomes a junction only when joined', () => {
   assert.deepEqual(junctionPoints(figure), [[0, 0]]);
   toggleJunction(figure, [0, 0]);
   assert.deepEqual(junctionPoints(figure), []);
+});
+
+test('a straight wire joins aligned supply caps into one exported rail label', () => {
+  const figure = emptyFigure();
+  const supply = x => ({ ...newDevice(figure, 'supply', [x, 0]), text: 'V_DD' });
+  for (const x of [0, 4, 8]) addDevice(figure, supply(x));
+  assert.equal(supplyRails(figure).size, 0);
+  assert.equal(exportTex(figure).match(/\\node\[/g).length, 3);
+  const heads = figure.devices.map(device => transform(device, supplyHead));
+  addWire(figure, [heads[0], heads[2]]);
+  assert.deepEqual(figure.wires, [[heads[0], heads[1]], [heads[1], heads[2]]]);
+  assert.deepEqual(junctionPoints(figure), [heads[1]]);
+  const rails = supplyRails(figure);
+  assert.equal(rails.size, 3);
+  assert.equal(rails.get(0), rails.get(2));
+  assert.equal(rails.get(2).labelIndex, 2);
+  assert.deepEqual(railLabel(rails.get(2), [0, 0]), { at: [8.85, -.75], anchor: 'w' });
+  const tex = exportTex(figure);
+  assert.equal(tex.match(/\\node\[/g).length, 1);
+  assert.match(tex, /anchor=west,inner sep=0pt\] at \(8\.8500,0\.7500\)/);
+  assert.doesNotMatch(tex, /\(3\.5000,0\.7500\).*\(4\.5000,0\.7500\)/);
+  assert.equal(exportTex(readFigure(JSON.stringify(figure))), tex);
+
+  deleteSelection(figure, [{ kind: 'wire', index: 1 }]);
+  assert.equal(supplyRails(figure).has(2), false);
+  assert.equal(exportTex(figure).match(/\\node\[/g).length, 2);
+});
+
+test('a shared supply rail keeps distinct names and requires a wire across the caps', () => {
+  const figure = emptyFigure();
+  addDevice(figure, { ...newDevice(figure, 'supply', [0, 0]), text: 'V_DD' });
+  addDevice(figure, { ...newDevice(figure, 'supply', [4, 0]), text: 'V_BIAS', style: 'plain' });
+  addWire(figure, [[0, 0], [4, 0]]);
+  assert.equal(supplyRails(figure).size, 0);
+  addWire(figure, [[0, -.75], [4, -.75]]);
+  const rail = supplyRails(figure).get(0);
+  assert.deepEqual(rail.labels.map(({ text, style }) => [text, style]), [['V_DD', 'simple'], ['V_BIAS', 'plain']]);
+  const tex = exportTex(figure);
+  assert.equal(tex.match(/\\node\[/g).length, 1);
+  assert(tex.includes(String.raw`\(V_{\mathrm{DD}}\) / V\_BIAS`));
+});
+
+test('fine grid coordinates survive wiring, movement and saving', () => {
+  const figure = emptyFigure();
+  const at = snapToGrid([.3, -.81], .25);
+  assert.deepEqual(at, [.25, -.75]);
+  assert.deepEqual(snapToGrid([2.7, -1.1], 2), [2, -2]);
+  addDevice(figure, newDevice(figure, 'resistor', at));
+  addWire(figure, [[2.25, -.75], [6, -.75]]);
+  moveGroup(figure, [{ kind: 'device', index: 0 }], [.25, .25]);
+  assert.deepEqual(figure.devices[0].at, [.5, -.5]);
+  assert(connectionAt(figure, [2.5, -.5]));
+  assert.deepEqual(readFigure(JSON.stringify(figure)), figure);
+  figure.devices[0].at = [.2, -.5];
+  assert.throws(() => readFigure(JSON.stringify(figure)), /Invalid grid point/);
+});
+
+test('wire snapping finds off-grid pins, supply caps, and wire interiors on a coarse grid', () => {
+  const figure = emptyFigure();
+  addDevice(figure, newDevice(figure, 'supply', [0, 0]));
+  addDevice(figure, newDevice(figure, 'port', [3, 1.5]));
+  addWire(figure, [[3, 1.5], [7, 1.5]]);
+  assert.deepEqual(snapConnection(figure, [.48, -.75], 2, .25), [0, -.75]);
+  assert.deepEqual(snapConnection(figure, [3.04, 1.5], 2, .25), [3, 1.5]);
+  assert.deepEqual(snapConnection(figure, [4.6, 1.53], 2, .25), [4, 1.5]);
+  assert.deepEqual(snapConnection(figure, [4.6, 2.3], 2, .25), [4, 2]);
 });
 
 test('moving a selected group stretches the lead to a stationary port', () => {

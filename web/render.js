@@ -1,8 +1,9 @@
 import { svg } from './dom.js';
 import { fontStack, schematicFonts } from './fonts.js?v=7';
-import { previewRuns } from './format.js?v=7';
-import { arrowShapes, deviceLabel, junctionPoints, noteLabel, refKey, transform } from './model.js?v=7';
-import { symbols } from './symbols.js';
+import { previewRuns } from './format.js?v=8';
+import { arrowShapes, deviceLabel, junctionPoints, noteLabel, refKey, transform } from './model.js?v=8';
+import { railLabel, railSymbolShapes, supplyRails } from './rails.js?v=8';
+import { symbols } from './symbols.js?v=8';
 
 const normalStroke = .078;
 const selectedStroke = .13;
@@ -19,9 +20,11 @@ export function circle(parent, [cx, cy], r, fill, outline = 'none', width = norm
   parent.append(svg('circle', { cx, cy, r, fill, stroke: outline, 'stroke-width': width }));
 }
 
-export function symbolDrawing(parent, kind, place, color, paper, { thumbnail = false, width = normalStroke } = {}) {
+export function symbolDrawing(parent, kind, place, color, paper, {
+  thumbnail = false, width = normalStroke, shapes = symbols[kind].shapes,
+} = {}) {
   if (kind === 'port') circle(parent, place([0, 0]), thumbnail ? .43 : .152, paper, color, width);
-  for (const shape of symbols[kind].shapes) drawPath(parent, shape.points.map(place), color, shape.fill, width);
+  for (const shape of shapes) drawPath(parent, shape.points.map(place), color, shape.fill, width);
 }
 
 export function symbolThumbnail(kind) {
@@ -37,9 +40,16 @@ export function symbolThumbnail(kind) {
   return image;
 }
 
-export function drawLabel(parent, item, { at: [x, y], anchor }, color) {
-  if (!item.text) return;
-  const runs = previewRuns(item.text, item.style);
+export function drawLabel(parent, item, placement, color) {
+  if (item.text) drawLabelRuns(parent, previewRuns(item.text, item.style), placement, color);
+}
+
+export function drawRailLabel(parent, rail, labelShift, color) {
+  const runs = rail.labels.flatMap(({ text, style }, i) => i ? [[' / ', 0], ...previewRuns(text, style)] : previewRuns(text, style));
+  drawLabelRuns(parent, runs, railLabel(rail, labelShift), color);
+}
+
+function drawLabelRuns(parent, runs, { at: [x, y], anchor }, color) {
   const above = runs.some(([, shift]) => shift < 0) ? 1.17 : .91;
   const below = runs.some(([, shift]) => shift > 0) ? .43 : .25;
   const baseline = y + (anchor.startsWith('s') ? -below : anchor.startsWith('n') ? above : (above - below) / 2);
@@ -70,22 +80,26 @@ export function renderFigure(parent, figure, { interactive = false, selected = [
   const selectedFor = (kind, index) => selectedKeys.has(`${kind}:${index}`);
   const colorFor = (kind, index) => selectedFor(kind, index) ? 'var(--selection-ink)' : ink;
   const widthFor = (kind, index) => selectedFor(kind, index) ? selectedStroke : normalStroke;
+  const rails = supplyRails(figure);
   figure.wires.forEach((wire, i) => {
     const group = groupFor(parent, 'wire', i, interactive);
     if (interactive) drawPath(group, wire, 'transparent', false, .46);
     drawPath(group, wire, colorFor('wire', i), false, widthFor('wire', i));
   });
   figure.devices.forEach((device, i) => {
+    const rail = rails.get(i);
     const group = groupFor(parent, 'device', i, interactive);
     if (interactive) {
       // A small center target makes hollow symbols selectable without hitting a lead.
       group.append(svg('rect', { x: device.at[0] - .58, y: device.at[1] - .58, width: 1.16, height: 1.16, fill: 'transparent' }));
     }
     symbolDrawing(group, device.kind, point => transform(device, point), colorFor('device', i), paper,
-      { width: widthFor('device', i) });
-    if (device.text) {
+      { width: widthFor('device', i), shapes: rail ? railSymbolShapes(device, rail) : undefined });
+    if (rail ? rail.labelIndex === i : device.text) {
       const label = groupFor(parent, 'device-label', i, interactive);
-      drawLabel(label, device, deviceLabel(device), colorFor(selectedFor('device', i) ? 'device' : 'device-label', i));
+      const color = colorFor(selectedFor('device', i) ? 'device' : 'device-label', i);
+      if (rail) drawRailLabel(label, rail, device.label_shift, color);
+      else drawLabel(label, device, deviceLabel(device), color);
     }
   });
   for (const point of junctionPoints(figure)) circle(parent, point, .18, ink);

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="A browser-based circuit schematic editor for documentation.">
   <title>SchemHek</title>
-  <link rel="stylesheet" href="./style.css?v=6">
-  <script type="module" src="./app.js?v=7"></script>
+  <link rel="stylesheet" href="./style.css?v=7">
+  <script type="module" src="./app.js?v=8"></script>
 </head>
 <body>
   <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -103,7 +103,8 @@
         <rect id="grid-paper" width="100%" height="100%" fill="url(#grid)"/>
         <g id="view"><g id="art"/><g id="overlay" pointer-events="none"/></g>
       </svg>
-      <div class="view-controls" aria-label="Canvas zoom">
+      <div class="view-controls" role="group" aria-label="Canvas view controls">
+        <output id="grid-step" title="Grid spacing (G / Shift+G)">Grid 1</output>
         <button class="icon-button" id="zoom-out" aria-label="Zoom out"><svg><use href="#i-minus"/></svg></button>
         <output id="zoom-level">100%</output>
         <button class="icon-button" id="zoom-in" aria-label="Zoom in"><svg><use href="#i-plus"/></svg></button>
@@ -142,6 +143,7 @@
         <dt>Edit selected label</dt><dd><kbd>Q</kbd></dd>
         <dt>Rotate / flip</dt><dd><kbd>R</kbd> / <kbd>Shift F</kbd></dd>
         <dt>Move selection</dt><dd><kbd>M</kbd>, then arrow keys or mouse</dd>
+        <dt>Finer / coarser grid</dt><dd><kbd>G</kbd> / <kbd>Shift G</kbd></dd>
         <dt>Toggle selection</dt><dd><kbd>Ctrl</kbd> + click or drag</dd>
         <dt>Pan / zoom</dt><dd>Middle drag / scroll</dd>
         <dt>Fit drawing</dt><dd><kbd>F</kbd></dd>

@@ -1,14 +1,15 @@
 import { html, svg } from './dom.js';
-import { exportFigure } from './export.js?v=7';
+import { exportFigure } from './export.js?v=8';
 import { fontStack, schematicFonts } from './fonts.js?v=7';
-import { renderInspector } from './inspector.js?v=7';
+import { renderInspector } from './inspector.js?v=8';
 import {
   add, addDevice, addWire, arrowShapes, connectionAt, copySelection, deleteSelection, deviceLabel, elbow, emptyFigure,
-  equal, maxProjectBytes, moveGroup, newDevice, noteLabel, parseProjectJson, pasteSelection, readFigure, refKey,
-  replaceDevice, toggleJunction, transform, validateFigure,
-} from './model.js?v=7';
-import { circle, drawLabel, drawPath, drawingBounds, renderFigure, symbolDrawing, symbolThumbnail } from './render.js?v=7';
-import { symbols, symbolGroups } from './symbols.js';
+  equal, maxProjectBytes, minimumGridStep, moveGroup, newDevice, noteLabel, parseProjectJson, pasteSelection, readFigure,
+  refKey, replaceDevice, snapConnection, snapToGrid, toggleJunction, transform, validateFigure,
+} from './model.js?v=8';
+import { supplyRails } from './rails.js?v=8';
+import { circle, drawLabel, drawPath, drawRailLabel, drawingBounds, renderFigure, symbolDrawing, symbolThumbnail } from './render.js?v=8';
+import { symbols, symbolGroups } from './symbols.js?v=8';
 
 const $ = selector => document.querySelector(selector);
 const stage = $('#canvas');
@@ -18,17 +19,19 @@ const workspace = $('#workspace');
 const saveDialog = $('#save-dialog');
 const projectName = $('#project-name');
 const fontPicker = $('#schematic-font');
+const gridStepOutput = $('#grid-step');
 const untitledName = 'Untitled schematic';
 // Keep selections copied in older releases readable after the rename.
 const clipboardType = 'hekschem-selection';
 const maximumZoom = 95;
+const maximumGridStep = 8;
 const moveSteps = new Map([
   ['arrowleft', [-1, 0]], ['arrowright', [1, 0]], ['arrowup', [0, -1]], ['arrowdown', [0, 1]],
 ]);
 const state = {
   figure: emptyFigure(), saved: JSON.stringify(emptyFigure()), name: '',
   mode: 'select', symbol: null, rotation: 0, flipped: false, selection: [], route: [], horizontal: true,
-  past: [], future: [], zoom: 25, origin: [0, 0], pointer: null, gesture: null, preview: false, editView: null,
+  past: [], future: [], zoom: 25, gridStep: 1, origin: [0, 0], pointer: null, gesture: null, preview: false, editView: null,
 };
 let statusTimer;
 let overlayFrame;
@@ -70,13 +73,16 @@ function updateView() {
   const [x, y] = state.origin;
   $('#view').setAttribute('transform', `translate(${x} ${y}) scale(${state.zoom})`);
   const grid = $('#grid');
-  grid.setAttribute('x', x % state.zoom);
-  grid.setAttribute('y', y % state.zoom);
-  grid.setAttribute('width', state.zoom);
-  grid.setAttribute('height', state.zoom);
-  $('#grid-lines').setAttribute('d', `M 0 ${state.zoom} V 0 H ${state.zoom}`);
-  $('#grid-paper').style.display = state.preview ? 'none' : '';
+  const size = state.zoom * state.gridStep;
+  grid.setAttribute('x', x % size);
+  grid.setAttribute('y', y % size);
+  grid.setAttribute('width', size);
+  grid.setAttribute('height', size);
+  $('#grid-lines').setAttribute('d', `M 0 ${size} V 0 H ${size}`);
+  $('#grid-paper').style.display = state.preview || size < 4 ? 'none' : '';
   $('#drawing-area').classList.toggle('figure-preview', state.preview);
+  const gridStep = `Grid ${state.gridStep}`;
+  if (gridStepOutput.value !== gridStep) gridStepOutput.value = gridStep;
   const zoomPercent = state.zoom / 25 * 100;
   $('#zoom-level').value = zoomPercent < 1 ? '<1%' : `${Math.round(zoomPercent)}%`;
 }
@@ -90,7 +96,8 @@ function inWorld(point) {
   return [(point[0] - state.origin[0]) / state.zoom, (point[1] - state.origin[1]) / state.zoom];
 }
 
-const snap = point => inWorld(point).map(Math.round);
+const snap = point => snapToGrid(inWorld(point), state.gridStep);
+const wirePoint = point => snapConnection(state.figure, inWorld(point), state.gridStep, Math.min(8 / state.zoom, state.gridStep / 2));
 
 function zoomAt(factor, point) {
   const at = inWorld(point);
@@ -264,7 +271,7 @@ function removeSelection() {
   refresh();
 }
 
-function finishWire(end = state.pointer && snap(state.pointer)) {
+function finishWire(end = state.pointer && wirePoint(state.pointer)) {
   if (!state.route.length) return;
   const route = end ? state.route.concat(elbow(state.route.at(-1), end, state.horizontal).slice(1)) : state.route;
   if (route.some((p, i) => i && !equal(p, route[i - 1]))) {
@@ -299,8 +306,8 @@ function clickTool(at) {
 }
 
 function gestureDelta(gesture, point) {
-  const from = gesture.from ?? snap(gesture.start), to = snap(point);
-  let delta = [to[0] - from[0], to[1] - from[1]];
+  const [x, y] = inWorld(point);
+  let delta = snapToGrid([x - gesture.from[0], y - gesture.from[1]], state.gridStep);
   if (gesture.keyboard) delta = add(delta, gesture.keyboardOffset);
   if (state.selection.length === 1 && state.selection[0].kind === 'wire') {
     const [a, b] = state.figure.wires[state.selection[0].index];
@@ -313,7 +320,7 @@ function startKeyboardMove() {
   if (state.preview || state.mode !== 'select' || !state.selection.length || state.gesture) return;
   const point = state.pointer ?? [stage.clientWidth / 2, stage.clientHeight / 2];
   state.pointer = point;
-  state.gesture = { type: 'move', from: snap(point), dragged: true, keyboard: true, keyboardOffset: [0, 0] };
+  state.gesture = { type: 'move', from: inWorld(point), dragged: true, keyboard: true, keyboardOffset: [0, 0] };
   stage.classList.add('moving');
   stage.focus({ preventScroll: true });
   showStatus('Arrow keys move. Enter or click places. Esc cancels.');
@@ -351,7 +358,7 @@ function drawOverlay() {
   overlay.replaceChildren();
   if (state.preview || !state.pointer) return;
   const color = 'var(--selection-ink)';
-  const point = snap(state.pointer);
+  const point = state.mode === 'wire' ? wirePoint(state.pointer) : snap(state.pointer);
   const gesture = state.gesture;
   if (state.mode === 'wire') {
     if (state.route.length) drawPath(overlay, state.route.concat(elbow(state.route.at(-1), point, state.horizontal).slice(1)), color, false, .09, '.17 .14');
@@ -369,6 +376,8 @@ function drawOverlay() {
   } else if (gesture?.type === 'move' && gesture.dragged) {
     const delta = gestureDelta(gesture, state.pointer);
     if (!delta.some(Boolean)) return;
+    const rails = state.selection.some(ref => ref.kind === 'device-label' && state.figure.devices[ref.index].kind === 'supply')
+      ? supplyRails(state.figure) : null;
     for (const { kind, index } of state.selection) {
       if (kind === 'wire') drawPath(overlay, state.figure.wires[index].map(p => add(p, delta)), color, false, .09, '.19 .12');
       else if (kind === 'note') {
@@ -378,7 +387,9 @@ function drawOverlay() {
       } else {
         const device = { ...state.figure.devices[index], at: add(state.figure.devices[index].at, delta) };
         if (kind === 'device') symbolDrawing(overlay, device.kind, p => transform(device, p), color, 'var(--canvas)');
-        drawLabel(overlay, device, deviceLabel(device), color);
+        const rail = kind === 'device-label' && rails?.get(index);
+        if (rail) drawRailLabel(overlay, rail, add(device.label_shift, delta), color);
+        else drawLabel(overlay, device, deviceLabel(device), color);
       }
     }
   }
@@ -399,7 +410,7 @@ stage.addEventListener('pointerdown', event => {
     stage.classList.add('panning');
   } else if (state.preview) return;
   else if (state.mode !== 'select') {
-    clickTool(snap(point));
+    clickTool(state.mode === 'wire' ? wirePoint(point) : snap(point));
     return;
   } else {
     const hit = elementRef(event.target);
@@ -409,7 +420,7 @@ stage.addEventListener('pointerdown', event => {
       const already = state.selection.some(ref => refKey(ref) === refKey(hit) ||
         (state.selection.length > 1 && objectKey(ref) === objectKey(hit)));
       if (!already) state.selection = [hit];
-      state.gesture = { type: 'move', start: point, dragged: false };
+      state.gesture = { type: 'move', start: point, from: inWorld(point), dragged: false };
       refresh();
     }
   }
@@ -618,7 +629,7 @@ document.addEventListener('paste', event => {
   event.preventDefault();
   const point = state.pointer ?? [stage.clientWidth / 2, stage.clientHeight / 2];
   remember();
-  state.selection = pasteSelection(state.figure, fragment, snap(point), { renumber });
+  state.selection = pasteSelection(state.figure, fragment, snap(point), { renumber, gridStep: state.gridStep });
   setMode('select');
   showStatus('Selection pasted');
 });
@@ -648,16 +659,21 @@ document.addEventListener('keydown', event => {
     setMode('select');
   } else if (!control && key === 'm') {
     startKeyboardMove();
+  } else if (!control && !event.altKey && key === 'g' && !state.preview) {
+    event.preventDefault();
+    state.gridStep = Math.max(minimumGridStep, Math.min(maximumGridStep, state.gridStep * (event.shiftKey ? 2 : .5)));
+    updateView();
+    scheduleOverlay();
   } else if (!control && !event.altKey && moveStep && state.gesture?.keyboard) {
     event.preventDefault();
-    state.gesture.keyboardOffset = add(state.gesture.keyboardOffset, moveStep);
+    state.gesture.keyboardOffset = add(state.gesture.keyboardOffset, moveStep.map(value => value * state.gridStep));
     scheduleOverlay();
   } else if (key === 'enter' && state.gesture?.keyboard) {
     event.preventDefault();
     placeKeyboardMove(state.pointer);
   } else if (!control && key === 'w') {
     if (state.mode === 'wire' && state.route.length) finishWire();
-    else { setMode('wire'); if (state.pointer) state.route = [snap(state.pointer)]; }
+    else { setMode('wire'); if (state.pointer) state.route = [wirePoint(state.pointer)]; }
   } else if (key === 'enter' && state.mode === 'wire' && state.route.length && event.target === stage) {
     event.preventDefault();
     finishWire();
@@ -668,7 +684,7 @@ document.addEventListener('keydown', event => {
   else if (!control && key === 'f') event.shiftKey ? manipulate(true) : fit();
   else if (!control && key === 'p') togglePreview();
   else if (!control && key === 'j' && state.mode === 'select' && state.pointer && !state.preview) {
-    const point = snap(state.pointer);
+    const point = wirePoint(state.pointer);
     if (connectionAt(state.figure, point)) { remember(); toggleJunction(state.figure, point); state.selection = []; refresh(); }
   } else if (!control && key === 'q') { $('#selection-details [name="label"]')?.focus(); }
   else if (key === 'delete') removeSelection();

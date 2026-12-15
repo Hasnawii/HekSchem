@@ -1,7 +1,7 @@
 import { html } from './dom.js';
-import { previewRuns } from './format.js?v=7';
-import { equal, maxLabelLength } from './model.js?v=7';
-import { symbols } from './symbols.js';
+import { previewRuns } from './format.js?v=8';
+import { equal, isGridCoordinate, maxLabelLength, minimumGridStep } from './model.js?v=8';
+import { symbols } from './symbols.js?v=8';
 
 const labelFormats = {
   simple: { name: 'Simple', hint: 'Use V_OUT for a subscript, V^2 for a superscript, or 100 uA for microamps.' },
@@ -25,11 +25,10 @@ function positionInput(axis, value) {
   const input = html('input');
   input.name = axis.toLowerCase();
   input.type = 'number';
-  input.step = '1';
-  input.min = String(Number.MIN_SAFE_INTEGER);
-  input.max = String(Number.MAX_SAFE_INTEGER);
+  input.step = String(minimumGridStep);
   input.required = true;
   input.value = String(value);
+  input.addEventListener('input', () => input.setCustomValidity(''));
   return input;
 }
 
@@ -123,6 +122,12 @@ export function renderInspector(target, figure, selection, onEdit) {
   form.append(apply);
   form.addEventListener('submit', event => {
     event.preventDefault();
+    const invalidPosition = [x, y].find(input => !isGridCoordinate(input.valueAsNumber));
+    if (invalidPosition) {
+      invalidPosition.setCustomValidity('Enter a position within the supported range.');
+      invalidPosition.reportValidity();
+      return;
+    }
     const at = [x.valueAsNumber, y.valueAsNumber];
     const turn = Number(rotation.value);
     const updated = { ...item, at, text: text.value === originalText ? item.text : text.value,

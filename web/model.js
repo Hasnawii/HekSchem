@@ -1,8 +1,9 @@
-import { symbols } from './symbols.js';
+import { supplyCapHalfWidth, supplyHead, symbols } from './symbols.js?v=8';
 import { fontKey } from './fonts.js?v=7';
 
 export const maxProjectBytes = 5 * 1024 * 1024;
 export const maxLabelLength = 4096;
+export const minimumGridStep = .25;
 const maxProjectItems = 10000;
 
 export const emptyFigure = font => ({ version: 2, font: fontKey(font), devices: [], wires: [], notes: [], junctions: [] });
@@ -11,6 +12,7 @@ export const refKey = ({ kind, index }) => `${kind}:${index}`;
 export const wireKey = ([a, b]) => `${pointKey(a)}:${pointKey(b)}`;
 export const equal = (a, b) => a[0] === b[0] && a[1] === b[1];
 export const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
+export const snapToGrid = (point, step) => point.map(value => Math.round(value / step) * step);
 const compare = (a, b) => a[0] - b[0] || a[1] - b[1];
 const segment = (a, b) => compare(a, b) <= 0 ? [a, b] : [b, a];
 const modulo = (n, d) => (n % d + d) % d;
@@ -23,11 +25,55 @@ export function orient([x, y], rotation, flipped) {
 
 export const transform = (item, point) => add(item.at, orient(point, item.rotation, item.flipped));
 export const pins = device => symbols[device.kind].pins.map(p => transform(device, p));
-const allPins = figure => figure.devices.flatMap(pins);
+function contacts(device) {
+  // The cap and the foot of a supply terminal are connected by its stem.
+  return device.kind === 'supply' ? [device.at, transform(device, supplyHead)] : pins(device);
+}
+const allContacts = figure => figure.devices.flatMap(contacts);
 
 export function onSegment([x, y], [[ax, ay], [bx, by]]) {
   return (x === ax && x === bx && y >= Math.min(ay, by) && y <= Math.max(ay, by)) ||
     (y === ay && y === by && x >= Math.min(ax, bx) && x <= Math.max(ax, bx));
+}
+
+export function snapConnection(figure, point, step, radius) {
+  const snapped = snapToGrid(point, step);
+  let closest = null;
+  let nearest = radius ** 2;
+  for (const candidate of [...allContacts(figure), ...figure.junctions, ...figure.wires.flat()]) {
+    const distance = (point[0] - candidate[0]) ** 2 + (point[1] - candidate[1]) ** 2;
+    if (distance > nearest) continue;
+    nearest = distance;
+    closest = candidate;
+  }
+  if (closest) return closest;
+
+  for (const device of figure.devices) {
+    if (device.kind !== 'supply') continue;
+    const head = transform(device, supplyHead);
+    const along = device.rotation % 2 === 0 ? 0 : 1;
+    const across = 1 - along;
+    const offset = Math.max(0, Math.abs(point[along] - head[along]) - supplyCapHalfWidth);
+    const distance = offset ** 2 + (point[across] - head[across]) ** 2;
+    if (distance > nearest) continue;
+    nearest = distance;
+    closest = head;
+  }
+  if (closest) return closest;
+
+  // Keep a wire's real coordinate across its axis when it lies off the active grid.
+  let nearestWire = radius;
+  for (const [a, b] of figure.wires) {
+    const along = a[0] === b[0] ? 1 : 0;
+    const across = 1 - along;
+    const distance = Math.abs(point[across] - a[across]);
+    if (point[along] < a[along] || point[along] > b[along] || distance > nearestWire) continue;
+    nearestWire = distance;
+    closest = [...snapped];
+    closest[across] = a[across];
+    closest[along] = Math.max(a[along], Math.min(b[along], snapped[along]));
+  }
+  return closest ?? snapped;
 }
 
 export function elbow(a, b, horizontal = true) {
@@ -45,7 +91,7 @@ export function addWire(figure, route) {
     if (equal(a, b)) continue;
     if (a[0] !== b[0] && a[1] !== b[1]) throw new Error('Wire segments must be horizontal or vertical.');
     const edge = segment(a, b);
-    const vertices = [a, b, ...allPins(figure), ...figure.junctions, ...figure.wires.flat()];
+    const vertices = [a, b, ...allContacts(figure), ...figure.junctions, ...figure.wires.flat()];
     const stops = [...new Map(vertices.filter(p => onSegment(p, edge)).map(p => [pointKey(p), p])).values()].sort(compare);
     for (const point of stops) splitAt(figure, point);
     const updated = new Map(figure.wires.map(wire => [wireKey(wire), wire]));
@@ -59,12 +105,12 @@ export function addWire(figure, route) {
 
 export function addDevice(figure, device) {
   figure.devices.push(device);
-  for (const point of pins(device)) splitAt(figure, point);
+  for (const point of contacts(device)) splitAt(figure, point);
 }
 
 export function junctionPoints(figure) {
   const counts = new Map();
-  for (const point of [...figure.wires.flat(), ...allPins(figure)]) {
+  for (const point of [...figure.wires.flat(), ...allContacts(figure)]) {
     const k = pointKey(point);
     const count = counts.get(k)?.count ?? 0;
     counts.set(k, { point, count: count + 1 });
@@ -75,7 +121,7 @@ export function junctionPoints(figure) {
 }
 
 export function connectionAt(figure, point) {
-  return allPins(figure).some(p => equal(p, point)) || figure.junctions.some(p => equal(p, point)) ||
+  return allContacts(figure).some(p => equal(p, point)) || figure.junctions.some(p => equal(p, point)) ||
     figure.wires.some(wire => onSegment(point, wire));
 }
 
@@ -89,7 +135,7 @@ export function toggleJunction(figure, point) {
     return;
   }
   figure.junctions.splice(marked, 1);
-  if (allPins(figure).some(p => equal(p, point))) return;
+  if (allContacts(figure).some(p => equal(p, point))) return;
   const touching = figure.wires.filter(wire => wire.some(p => equal(p, point)));
   const neighbors = touching.map(([a, b]) => equal(a, point) ? b : a);
   const horizontal = neighbors.filter(p => p[1] === point[1]);
@@ -100,12 +146,12 @@ export function toggleJunction(figure, point) {
 }
 
 export function replaceDevice(figure, index, updated) {
-  const before = pins(figure.devices[index]);
-  const after = pins(updated);
+  const before = contacts(figure.devices[index]);
+  const after = contacts(updated);
   const moved = new Map(before.map((p, i) => [pointKey(p), after[i]]));
   const ends = new Map();
   for (const p of figure.wires.flat()) ends.set(pointKey(p), (ends.get(pointKey(p)) ?? 0) + 1);
-  const stationaryPins = figure.devices.filter((_, i) => i !== index).flatMap(pins);
+  const stationaryPins = figure.devices.filter((_, i) => i !== index).flatMap(contacts);
   const fixed = new Set([...stationaryPins, ...figure.junctions].map(pointKey));
   for (const [k, degree] of ends) if (degree > 1) fixed.add(k);
   const reroute = [];
@@ -128,10 +174,10 @@ export function moveGroup(figure, selection, delta) {
   const deviceIndices = new Set(selection.filter(r => r.kind === 'device').map(r => r.index));
   const wireIndices = new Set(selection.filter(r => r.kind === 'wire').map(r => r.index));
   const movingWires = figure.wires.filter((_, i) => wireIndices.has(i));
-  const moving = new Map([...movingWires.flat(), ...[...deviceIndices].flatMap(i => pins(figure.devices[i]))]
+  const moving = new Map([...movingWires.flat(), ...[...deviceIndices].flatMap(i => contacts(figure.devices[i]))]
     .map(p => [pointKey(p), p]));
   const stationary = figure.wires.filter((_, i) => !wireIndices.has(i));
-  const fixedPins = figure.devices.filter((_, i) => !deviceIndices.has(i)).flatMap(pins);
+  const fixedPins = figure.devices.filter((_, i) => !deviceIndices.has(i)).flatMap(contacts);
   const stationaryEnds = new Set(stationary.flat().map(pointKey));
   const fixed = new Set([...fixedPins, ...figure.junctions.filter(p => stationaryEnds.has(pointKey(p)))].map(pointKey));
   const mapped = p => moving.has(pointKey(p)) && !fixed.has(pointKey(p)) ? add(p, delta) : p;
@@ -150,7 +196,7 @@ export function moveGroup(figure, selection, delta) {
   });
   const targets = movingWires.map(wire => wire.map(p => add(p, delta)));
   for (const route of [...elbows, ...targets]) addWire(figure, route);
-  for (const index of deviceIndices) for (const point of pins(figure.devices[index])) splitAt(figure, point);
+  for (const index of deviceIndices) for (const point of contacts(figure.devices[index])) splitAt(figure, point);
   return selection.filter(ref => ref.kind !== 'wire').concat(figure.wires.flatMap((wire, index) =>
     targets.some(target => wire.every(p => onSegment(p, target))) ? [{ kind: 'wire', index }] : []));
 }
@@ -164,7 +210,7 @@ export function copySelection(figure, selection) {
     else if (kind === 'note') fragment.notes.push(figure.notes[index]);
     else if (kind === 'device-label' && !devices.has(index)) {
       const device = figure.devices[index];
-      if (device.text) fragment.notes.push({ at: deviceLabel(device).at.map(Math.round), text: device.text,
+      if (device.text) fragment.notes.push({ at: snapToGrid(deviceLabel(device).at, minimumGridStep), text: device.text,
         style: device.style, arrow: false, rotation: 0, flipped: false });
     }
   }
@@ -187,7 +233,7 @@ export function deleteSelection(figure, selection) {
   });
   figure.notes = figure.notes.filter((_, index) => !selected.has(`note:${index}`));
   if (removedEnds.size) {
-    const remainingEnds = new Set([...figure.wires.flat(), ...allPins(figure)].map(pointKey));
+    const remainingEnds = new Set([...figure.wires.flat(), ...allContacts(figure)].map(pointKey));
     figure.junctions = figure.junctions.filter(point => {
       const key = pointKey(point);
       return !removedEnds.has(key) || remainingEnds.has(key);
@@ -195,12 +241,16 @@ export function deleteSelection(figure, selection) {
   }
 }
 
-export function pasteSelection(figure, fragment, at, { renumber = true } = {}) {
+export function pasteSelection(figure, fragment, at, { renumber = true, gridStep = 1 } = {}) {
   const anchor = fragment.devices[0]?.at ?? fragment.notes[0]?.at ?? fragment.wires[0]?.[0];
   if (!anchor) return [];
   const occupied = new Set([...figure.devices.map(device => device.at), ...figure.notes.map(note => note.at),
     ...figure.wires.flat()].map(pointKey));
-  while (occupied.has(pointKey(at))) at = add(at, [1, 1]);
+  while (occupied.has(pointKey(at))) {
+    const next = add(at, [gridStep, gridStep]);
+    if (equal(next, at)) return [];
+    at = next;
+  }
   const delta = [at[0] - anchor[0], at[1] - anchor[1]];
   const offset = point => add(point, delta);
   const routes = fragment.wires.map(wire => wire.map(offset));
@@ -251,8 +301,12 @@ export function newDevice(figure, kind, at, rotation = 0, flipped = false) {
 }
 
 function validatePoint(value) {
-  if (!Array.isArray(value) || value.length !== 2 || value.some(i => !Number.isSafeInteger(i))) throw new Error('Invalid grid point.');
+  if (!Array.isArray(value) || value.length !== 2 || !value.every(isGridCoordinate)) throw new Error('Invalid grid point.');
   return value;
+}
+
+export function isGridCoordinate(value) {
+  return typeof value === 'number' && (Number.isSafeInteger(value) || Number.isSafeInteger(value / minimumGridStep));
 }
 
 export function parseProjectJson(raw) {

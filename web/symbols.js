@@ -1,4 +1,7 @@
 // Symbol geometry uses grid units relative to each device's placement point.
+export const supplyHead = [0, -.75];
+export const supplyCapHalfWidth = .5;
+
 const baseSymbols = {
   nmos: {
     name: "NMOS", prefix: "M", defaultLabel: "",
@@ -160,8 +163,8 @@ const baseSymbols = {
     name: "Supply", prefix: "", defaultLabel: "VDD",
     pins: [[0, 0]],
     shapes: [
-      { points: [[0, 0], [0, -0.75]] },
-      { points: [[-0.5, -0.75], [0.5, -0.75]] },
+      { points: [[0, 0], supplyHead] },
+      { points: [[-supplyCapHalfWidth, supplyHead[1]], [supplyCapHalfWidth, supplyHead[1]]] },
     ],
   },
   port: {
