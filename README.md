@@ -41,20 +41,7 @@ The **Export** menu also offers SVG, PNG, and standalone CircuiTikZ source. Use 
 
 ## Development
 
-Run the tests with Node.js 24. The repository carries the assets it needs, so there is no package installation or build step.
-
-```sh
-node --test
-```
-
-- [`web/app.js`](web/app.js) handles editor state, tools, undo, and shortcuts. [`web/inspector.js`](web/inspector.js) builds the selection panel.
-- [`web/model.js`](web/model.js) handles geometry, connections, and project files. [`web/symbols.js`](web/symbols.js) defines the symbol library.
-- [`web/render.js`](web/render.js) draws the canvas and export artwork. [`web/format.js`](web/format.js), [`web/export.js`](web/export.js), and [`web/pdf.js`](web/pdf.js) handle label formatting and file export.
-- [`tests/`](tests/) covers connections, editing, project compatibility, labels, and export. GitHub Actions runs the suite on pushes to `main` and pull requests.
-
-### Publishing updates
-
-When a push to `main` changes `web/`, the project license, or the publishing workflow, **Publish SchemHek** runs the tests and publishes the site to GitHub Pages if they pass. Changes to this README appear on GitHub as soon as they are pushed. To republish manually, run **Publish SchemHek** from the **Actions** tab. [Publishing workflow](.github/workflows/pages.yml)
+Run `node --test` with Node.js 24.
 
 ## License
 
