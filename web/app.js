@@ -19,6 +19,7 @@ const projectName = $('#project-name');
 const fontPicker = $('#schematic-font');
 const untitledName = 'Untitled schematic';
 const clipboardType = 'hekschem-selection';
+const maximumZoom = 95;
 const state = {
   figure: emptyFigure(), saved: JSON.stringify(emptyFigure()), name: '',
   mode: 'select', symbol: null, rotation: 0, flipped: false, selection: [], route: [], horizontal: true,
@@ -70,8 +71,9 @@ function updateView() {
   grid.setAttribute('height', state.zoom);
   $('#grid-lines').setAttribute('d', `M 0 ${state.zoom} V 0 H ${state.zoom}`);
   $('#grid-paper').style.display = state.preview ? 'none' : '';
-  $('#drawing-area').classList.toggle('paper-preview', state.preview);
-  $('#zoom-level').value = state.preview ? '85 mm' : `${Math.round(state.zoom / 25 * 100)}%`;
+  $('#drawing-area').classList.toggle('figure-preview', state.preview);
+  const zoomPercent = state.zoom / 25 * 100;
+  $('#zoom-level').value = zoomPercent < 1 ? '<1%' : `${Math.round(zoomPercent)}%`;
 }
 
 function screenPoint(event) {
@@ -86,9 +88,9 @@ function inWorld(point) {
 const snap = point => inWorld(point).map(Math.round);
 
 function zoomAt(factor, point) {
-  if (state.preview) return;
   const at = inWorld(point);
-  state.zoom = Math.min(95, Math.max(5, state.zoom * factor));
+  const minimumZoom = Math.min(5, state.zoom);
+  state.zoom = Math.min(maximumZoom, Math.max(minimumZoom, state.zoom * factor));
   state.origin = [point[0] - at[0] * state.zoom, point[1] - at[1] * state.zoom];
   updateView();
   scheduleOverlay();
@@ -97,8 +99,9 @@ function zoomAt(factor, point) {
 function fit() {
   const { width, height } = stage.getBoundingClientRect();
   const box = drawingBounds(art);
-  const sized = state.preview ? 85 * 96 / 25.4 / box.width : 30;
-  state.zoom = Math.max(1, Math.min(sized, (width - 52) / box.width, (height - 54) / box.height));
+  const availableWidth = Math.max(1, width - 52);
+  const availableHeight = Math.max(1, height - 54);
+  state.zoom = Math.min(state.preview ? maximumZoom : 30, availableWidth / box.width, availableHeight / box.height);
   state.origin = [width / 2 - (box.x + box.width / 2) * state.zoom, height / 2 - (box.y + box.height / 2) * state.zoom];
   updateView();
 }
@@ -386,7 +389,6 @@ stage.addEventListener('pointerdown', event => {
     return;
   }
   if (event.button === 1) {
-    if (state.preview) return;
     state.gesture = { type: 'pan', start: point, origin: state.origin };
     stage.classList.add('panning');
   } else if (state.preview) return;

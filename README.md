@@ -1,6 +1,6 @@
 # HekSchem
 
-HekSchem is a browser editor for drawing circuit schematics for papers and presentations. It starts with a blank canvas. Project files stay on your device, and the browser generates all figure exports.
+HekSchem is a browser editor for drawing circuit schematics for documentation, including papers, books, reports, presentations, and teaching materials. It starts with a blank canvas. Project files stay on your device, and the browser generates all figure exports.
 
 ## Open the editor
 
@@ -32,7 +32,7 @@ Choose **Label font** in the toolbar to apply serif, sans serif, or monospace to
 
 Choose **Export → PDF vector figure** to download a cropped PDF with vector strokes and selectable labels. PDF and image export use the same label preview as the canvas. If a label needs characters outside the bundled PDF font, the browser opens its print dialog. Choose **Save as PDF** there. For full LaTeX typesetting, export CircuiTikZ and compile it in your LaTeX setup.
 
-The **Export** menu also offers SVG, PNG, and standalone CircuiTikZ source. Use **Paper Preview** to see the schematic on white at approximately single-column width.
+The **Export** menu also offers SVG, PNG, and standalone CircuiTikZ source. Use **Figure Preview** or press **P** to review the drawing on white with the grid and selection highlights hidden. The preview fits the drawing to the window, and you can zoom in to check details. Preview zoom affects only the view on screen.
 
 ## Development
 
