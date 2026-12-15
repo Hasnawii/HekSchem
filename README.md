@@ -1,6 +1,6 @@
 # HekSchem
 
-HekSchem is a browser editor for drawing circuit schematics for documentation, including papers, books, reports, presentations, and teaching materials. It starts with a blank canvas. Project files stay on your device, and the browser generates all figure exports.
+HekSchem is a browser-based circuit schematic editor for documentation. It starts with a blank canvas. Project files stay on your device, and the browser generates all figure exports.
 
 ## Open the editor
 
