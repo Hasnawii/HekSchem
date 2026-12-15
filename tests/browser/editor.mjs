@@ -146,6 +146,54 @@ test('Space drags the view, switches wire elbows, and Backspace respects text ed
   assert.deepEqual(wires, ['-3,2 -3,4', '-3,4 -1,4']);
 });
 
+test('the toolbar Pan button drags the canvas in the editor and Figure Preview', async () => {
+  await place('resistor', 0, 0);
+  await page.evaluate(() => document.fonts.ready.then(() => {}));
+  const select = page.getByRole('button', { name: 'Select', exact: true });
+  const pan = page.getByRole('button', { name: 'Pan', exact: true });
+  const preview = page.getByRole('button', { name: 'Figure Preview', exact: true });
+  const canvas = page.locator('#canvas');
+  assert.equal(await select.evaluate(button => button.nextElementSibling.textContent.trim()), 'Pan');
+
+  async function dragCanvas() {
+    const start = await screenPoint(0, 0);
+    const end = [start[0] + 84, start[1] - 48];
+    await page.mouse.move(...start);
+    await page.mouse.down();
+    await page.mouse.move(...end, { steps: 4 });
+    await page.mouse.up();
+    const actual = await screenPoint(0, 0);
+    assert(Math.hypot(actual[0] - end[0], actual[1] - end[1]) < .5, `Expected canvas origin near ${end}, got ${actual}`);
+    return actual;
+  }
+
+  await pan.click();
+  assert.equal(await pan.getAttribute('aria-pressed'), 'true');
+  assert.equal(await select.getAttribute('aria-pressed'), 'false');
+  const editorOrigin = await dragCanvas();
+  assert.equal(await page.locator('[name="x"]').inputValue(), '0');
+  assert.equal(await page.locator('[name="y"]').inputValue(), '0');
+
+  await select.click();
+  await preview.click();
+  await pan.click();
+  assert.equal(await preview.getAttribute('aria-pressed'), 'true');
+  assert.equal(await pan.getAttribute('aria-pressed'), 'true');
+  await dragCanvas();
+  await preview.click();
+  assert.deepEqual(await screenPoint(0, 0), editorOrigin);
+
+  await canvas.press('Escape');
+  assert.equal(await select.getAttribute('aria-pressed'), 'true');
+  assert.equal(await pan.getAttribute('aria-pressed'), 'false');
+  await page.mouse.move(...editorOrigin);
+  await page.mouse.down();
+  await page.mouse.move(...await screenPoint(1, 0), { steps: 4 });
+  await page.mouse.up();
+  assert.equal(await page.locator('[name="x"]').inputValue(), '1');
+  assert.deepEqual(await screenPoint(0, 0), editorOrigin);
+});
+
 test('CircuiTikZ flags an unsupported imported label and accepts the edited project', async () => {
   const figure = emptyFigure();
   const unsupported = String.raw`\extraLabelMacro{V}`;

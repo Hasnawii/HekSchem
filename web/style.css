@@ -131,7 +131,7 @@ h2 { font-size: 14px; margin: 0 0 9px; font-weight: 650; }
 #canvas:focus-visible { outline-offset: -2px; }
 #canvas[data-mode="wire"], #canvas[data-mode="place"], #canvas[data-mode="label"], #canvas[data-mode="arrow"] { cursor: crosshair; }
 #canvas.moving { cursor: move; }
-#canvas.pan-ready { cursor: grab; }
+#canvas.pan-ready, #canvas[data-mode="pan"] { cursor: grab; }
 #canvas.panning { cursor: grabbing; }
 .drawing-area.figure-preview { background: white; }
 .view-controls { position: absolute; right: 10px; bottom: 10px; display: flex; align-items: center;

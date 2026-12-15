@@ -140,9 +140,10 @@ function updateHistoryControls() {
 function refresh() {
   art.replaceChildren();
   renderFigure(art, state.figure, { interactive: !state.preview, selected: state.preview ? [] : state.selection, print: state.preview });
-  stage.dataset.mode = state.preview ? 'preview' : state.mode;
+  const canvasMode = state.preview && state.mode !== 'pan' ? 'preview' : state.mode;
+  stage.dataset.mode = canvasMode;
   for (const button of document.querySelectorAll('button[data-mode]')) {
-    button.setAttribute('aria-pressed', String(!state.preview && button.dataset.mode === state.mode));
+    button.setAttribute('aria-pressed', String(button.dataset.mode === canvasMode));
   }
   for (const button of document.querySelectorAll('[data-symbol]')) {
     button.setAttribute('aria-pressed', String(state.mode === 'place' && button.dataset.symbol === state.symbol));
@@ -189,13 +190,14 @@ function undo(forward = false) {
 function setMode(mode, symbol = null) {
   cancelKeyboardMove();
   releasePanKey();
-  if (state.preview && mode !== 'select') togglePreview();
+  const drawingTool = mode !== 'select' && mode !== 'pan';
+  if (state.preview && drawingTool) togglePreview();
   state.mode = mode;
   state.symbol = symbol;
   state.route = [];
   state.rotation = 0;
   state.flipped = false;
-  if (mode !== 'select') state.selection = [];
+  if (drawingTool) state.selection = [];
   refresh();
 }
 
@@ -209,7 +211,7 @@ function togglePreview() {
   } else {
     state.editView = [state.zoom, state.origin];
     state.preview = true;
-    state.mode = 'select';
+    if (state.mode !== 'pan') state.mode = 'select';
     state.route = [];
     refresh();
     fit();
@@ -408,7 +410,7 @@ stage.addEventListener('pointerdown', event => {
     if (event.button === 0) placeKeyboardMove(point);
     return;
   }
-  if (event.button === 1 || (spaceHeld && state.mode === 'select')) {
+  if (event.button === 1 || state.mode === 'pan' || (spaceHeld && state.mode === 'select')) {
     state.gesture = { type: 'pan', start: point, origin: state.origin };
     stage.classList.add('panning');
   } else if (state.preview) return;
@@ -468,7 +470,7 @@ stage.addEventListener('pointercancel', () => {
 });
 stage.addEventListener('pointerleave', () => { if (!state.gesture) { state.pointer = null; scheduleOverlay(); } });
 stage.addEventListener('dblclick', () => {
-  if (spaceHeld) return;
+  if (spaceHeld || state.mode === 'pan') return;
   if (state.mode === 'wire') finishWire();
   else { const field = $('#selection-details [name="label"]'); field?.focus(); field?.select(); }
 });
