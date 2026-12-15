@@ -36,6 +36,8 @@ const state = {
 let statusTimer;
 let overlayFrame;
 let spaceHeld = false;
+const touches = new Map();
+let touchView = null;
 
 const objectKey = ref => `${ref.kind === 'device-label' ? 'device' : ref.kind}:${ref.index}`;
 function buildLibrary() {
@@ -100,13 +102,15 @@ function inWorld(point) {
 const snap = point => snapToGrid(inWorld(point), state.gridStep);
 const wirePoint = point => snapConnection(state.figure, inWorld(point), state.gridStep, Math.min(8 / state.zoom, state.gridStep / 2));
 
-function zoomAt(factor, point) {
-  const at = inWorld(point);
-  const minimumZoom = Math.min(5, state.zoom);
-  state.zoom = Math.min(maximumZoom, Math.max(minimumZoom, state.zoom * factor));
+function zoomAround(zoom, point, at, minimumZoom = Math.min(5, state.zoom)) {
+  state.zoom = Math.min(maximumZoom, Math.max(minimumZoom, zoom));
   state.origin = [point[0] - at[0] * state.zoom, point[1] - at[1] * state.zoom];
   updateView();
   scheduleOverlay();
+}
+
+function zoomAt(factor, point) {
+  zoomAround(state.zoom * factor, point, inWorld(point));
 }
 
 function fit() {
@@ -189,6 +193,7 @@ function undo(forward = false) {
 
 function setMode(mode, symbol = null) {
   cancelKeyboardMove();
+  if (state.gesture?.type === 'tool-tap') state.gesture = null;
   releasePanKey();
   const drawingTool = mode !== 'select' && mode !== 'pan';
   if (state.preview && drawingTool) togglePreview();
@@ -287,7 +292,8 @@ function finishWire(end = state.pointer && wirePoint(state.pointer)) {
   refresh();
 }
 
-function clickTool(at) {
+function clickTool(point) {
+  const at = state.mode === 'wire' ? wirePoint(point) : snap(point);
   if (state.mode === 'place' && state.symbol) {
     remember();
     addDevice(state.figure, newDevice(state.figure, state.symbol, at, state.rotation, state.flipped));
@@ -314,15 +320,16 @@ function gestureDelta(gesture, point) {
   const [x, y] = inWorld(point);
   let delta = snapToGrid([x - gesture.from[0], y - gesture.from[1]], state.gridStep);
   if (gesture.keyboard) delta = add(delta, gesture.keyboardOffset);
-  if (state.selection.length === 1 && state.selection[0].kind === 'wire') {
-    const [a, b] = state.figure.wires[state.selection[0].index];
+  const selection = gesture.selection ?? state.selection;
+  if (selection.length === 1 && selection[0].kind === 'wire') {
+    const [a, b] = state.figure.wires[selection[0].index];
     return a[1] === b[1] ? [0, delta[1]] : [delta[0], 0];
   }
   return delta;
 }
 
 function startKeyboardMove() {
-  if (state.preview || state.mode !== 'select' || !state.selection.length || state.gesture) return;
+  if (state.preview || state.mode !== 'select' || !state.selection.length || state.gesture || touchView) return;
   const point = state.pointer ?? [stage.clientWidth / 2, stage.clientHeight / 2];
   state.pointer = point;
   state.gesture = { type: 'move', from: inWorld(point), dragged: true, keyboard: true, keyboardOffset: [0, 0] };
@@ -342,9 +349,12 @@ function cancelKeyboardMove() {
 
 function finishMove(gesture, point) {
   const delta = gestureDelta(gesture, point);
-  if (!gesture.dragged || !delta.some(Boolean)) return;
-  remember();
-  state.selection = moveGroup(state.figure, state.selection, delta);
+  const selection = gesture.selection ?? state.selection;
+  if (gesture.dragged && delta.some(Boolean)) {
+    remember();
+    state.selection = moveGroup(state.figure, selection, delta);
+  } else if (selection !== state.selection) state.selection = selection;
+  else return;
   refresh();
 }
 
@@ -361,14 +371,19 @@ function scheduleOverlay() {
 function drawOverlay() {
   overlayFrame = null;
   overlay.replaceChildren();
-  if (state.preview || !state.pointer) return;
+  if (state.preview) return;
   const color = 'var(--selection-ink)';
-  const point = state.mode === 'wire' ? wirePoint(state.pointer) : snap(state.pointer);
-  const gesture = state.gesture;
   if (state.mode === 'wire') {
+    const point = state.pointer ? wirePoint(state.pointer) : state.route.at(-1);
+    if (!point) return;
     if (state.route.length) drawPath(overlay, state.route.concat(elbow(state.route.at(-1), point, state.horizontal).slice(1)), color, false, .09, '.17 .14');
     circle(overlay, point, .18, 'none', color);
-  } else if (state.mode === 'place' && state.symbol) {
+    return;
+  }
+  if (!state.pointer) return;
+  const point = snap(state.pointer);
+  const gesture = state.gesture;
+  if (state.mode === 'place' && state.symbol) {
     const device = newDevice(state.figure, state.symbol, point, state.rotation, state.flipped);
     symbolDrawing(overlay, device.kind, p => transform(device, p), color, 'var(--canvas)');
     drawLabel(overlay, device, deviceLabel(device), color);
@@ -381,9 +396,10 @@ function drawOverlay() {
   } else if (gesture?.type === 'move' && gesture.dragged) {
     const delta = gestureDelta(gesture, state.pointer);
     if (!delta.some(Boolean)) return;
-    const rails = state.selection.some(ref => ref.kind === 'device-label' && state.figure.devices[ref.index].kind === 'supply')
+    const selection = gesture.selection ?? state.selection;
+    const rails = selection.some(ref => ref.kind === 'device-label' && state.figure.devices[ref.index].kind === 'supply')
       ? supplyRails(state.figure) : null;
-    for (const { kind, index } of state.selection) {
+    for (const { kind, index } of selection) {
       if (kind === 'wire') drawPath(overlay, state.figure.wires[index].map(p => add(p, delta)), color, false, .09, '.19 .12');
       else if (kind === 'note') {
         const note = { ...state.figure.notes[index], at: add(state.figure.notes[index].at, delta) };
@@ -400,14 +416,47 @@ function drawOverlay() {
   }
 }
 
+function touchPair() {
+  const [[ax, ay], [bx, by]] = touches.values();
+  return { center: [(ax + bx) / 2, (ay + by) / 2], distance: Math.max(1, Math.hypot(ax - bx, ay - by)) };
+}
+
+function beginTouchView() {
+  cancelKeyboardMove();
+  state.gesture = null;
+  state.pointer = null;
+  const { center, distance } = touchPair();
+  touchView = { anchor: inWorld(center), zoom: state.zoom, distance };
+  stage.classList.add('panning');
+  scheduleOverlay();
+}
+
+function endTouch(event) {
+  if (!touches.delete(event.pointerId)) return true;
+  if (!touchView) return false;
+
+  // A remaining finger belongs to this gesture until it lifts or another joins it.
+  if (touches.size >= 2) beginTouchView();
+  else stage.classList.remove('panning');
+  if (!touches.size) touchView = null;
+  return true;
+}
+
 stage.addEventListener('pointerdown', event => {
-  if (event.button > 1 || event.isPrimary === false) return;
+  const touch = event.pointerType === 'touch';
+  if (event.button > 1 || (!touch && (event.isPrimary === false || touches.size))) return;
   event.preventDefault();
   stage.focus({ preventScroll: true });
   const point = screenPoint(event);
+  if (touch) {
+    touches.set(event.pointerId, point);
+    stage.setPointerCapture(event.pointerId);
+    if (touches.size === 2) beginTouchView();
+    if (touchView) return;
+  }
   state.pointer = point;
   if (state.gesture?.keyboard) {
-    if (event.button === 0) placeKeyboardMove(point);
+    if (!touch && event.button === 0) placeKeyboardMove(point);
     return;
   }
   if (event.button === 1 || state.mode === 'pan' || (spaceHeld && state.mode === 'select')) {
@@ -415,8 +464,8 @@ stage.addEventListener('pointerdown', event => {
     stage.classList.add('panning');
   } else if (state.preview) return;
   else if (state.mode !== 'select') {
-    clickTool(state.mode === 'wire' ? wirePoint(point) : snap(point));
-    return;
+    if (!touch) { clickTool(point); return; }
+    state.gesture = { type: 'tool-tap', mode: state.mode, start: point, dragged: false };
   } else {
     const hit = elementRef(event.target);
     const toggle = event.ctrlKey || event.metaKey;
@@ -424,21 +473,35 @@ stage.addEventListener('pointerdown', event => {
     else {
       const already = state.selection.some(ref => refKey(ref) === refKey(hit) ||
         (state.selection.length > 1 && objectKey(ref) === objectKey(hit)));
-      if (!already) state.selection = [hit];
-      state.gesture = { type: 'move', start: point, from: inWorld(point), dragged: false };
-      refresh();
+      const selection = already ? state.selection : [hit];
+      state.gesture = { type: 'move', start: point, from: inWorld(point), dragged: false, selection };
+      if (!touch) {
+        state.selection = selection;
+        refresh();
+      }
     }
   }
-  stage.setPointerCapture(event.pointerId);
+  if (!touch) stage.setPointerCapture(event.pointerId);
 });
 
 stage.addEventListener('pointermove', event => {
   const point = screenPoint(event);
+  if (event.pointerType === 'touch') {
+    if (!touches.has(event.pointerId)) return;
+    touches.set(event.pointerId, point);
+    if (touchView) {
+      if (touches.size >= 2) {
+        const { center, distance } = touchPair();
+        zoomAround(touchView.zoom * distance / touchView.distance, center, touchView.anchor, Math.min(5, touchView.zoom));
+      }
+      return;
+    }
+  } else if (touches.size) return;
   state.pointer = point;
   const gesture = state.gesture;
   if (gesture && !gesture.keyboard) {
     const delta = [point[0] - gesture.start[0], point[1] - gesture.start[1]];
-    gesture.dragged ||= Math.max(...delta.map(Math.abs)) >= 4;
+    gesture.dragged ||= Math.max(...delta.map(Math.abs)) >= (gesture.type === 'tool-tap' ? 8 : 4);
     if (gesture.type === 'pan') {
       state.origin = add(gesture.origin, delta);
       updateView();
@@ -448,29 +511,46 @@ stage.addEventListener('pointermove', event => {
 });
 
 stage.addEventListener('pointerup', event => {
+  const touch = event.pointerType === 'touch';
+  if (touch ? endTouch(event) : touches.size) return;
   const gesture = state.gesture;
-  if (!gesture || gesture.keyboard) return;
-  state.gesture = null;
+  if (!gesture) return;
   const point = screenPoint(event);
+  if (gesture.keyboard) {
+    if (touch) placeKeyboardMove(point);
+    return;
+  }
+  state.gesture = null;
   if (gesture.type === 'pan') stage.classList.remove('panning');
   if (gesture.type === 'box') {
     const hits = gesture.dragged ? enclosing(gesture.start, point) : gesture.hit ? [gesture.hit] : [];
     state.selection = combine(hits, gesture.toggle);
     refresh();
   } else if (gesture.type === 'move') finishMove(gesture, point);
+  else if (gesture.type === 'tool-tap' && !gesture.dragged && state.mode === gesture.mode && !state.preview) {
+    clickTool(point);
+  }
+  if (touch) state.pointer = null;
   scheduleOverlay();
 });
 
-stage.addEventListener('pointercancel', () => {
+function cancelPointer(event) {
+  if (event.pointerType === 'touch' ? endTouch(event) : touches.size) return;
   cancelKeyboardMove();
   releasePanKey();
   state.gesture = null;
+  state.pointer = null;
   stage.classList.remove('panning');
   scheduleOverlay();
+}
+
+stage.addEventListener('pointercancel', cancelPointer);
+stage.addEventListener('lostpointercapture', event => {
+  if (event.target === stage && event.pointerType === 'touch' && touches.has(event.pointerId)) cancelPointer(event);
 });
 stage.addEventListener('pointerleave', () => { if (!state.gesture) { state.pointer = null; scheduleOverlay(); } });
 stage.addEventListener('dblclick', () => {
-  if (spaceHeld || state.mode === 'pan') return;
+  if (touchView || spaceHeld || state.mode === 'pan') return;
   if (state.mode === 'wire') finishWire();
   else { const field = $('#selection-details [name="label"]'); field?.focus(); field?.select(); }
 });

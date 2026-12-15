@@ -194,6 +194,93 @@ test('the toolbar Pan button drags the canvas in the editor and Figure Preview',
   assert.deepEqual(await screenPoint(0, 0), editorOrigin);
 });
 
+test('tablet pinch and two-finger pan adjust the view while taps still draw', async () => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await page.reload();
+
+  const device = page.locator('#art [data-kind="device"]');
+  const resistor = page.locator('[data-symbol="resistor"]');
+  const touch = (type, points = []) => session.send('Input.dispatchTouchEvent', {
+    type, touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+  });
+  const pair = ([x, y], halfGap) => [[x - halfGap, y], [x + halfGap, y]];
+  const zoom = () => page.locator('#view').evaluate(view => view.getScreenCTM().a);
+  async function waitForView([x, y], [screenX, screenY], scale) {
+    await page.waitForFunction(({ x, y, screenX, screenY, scale }) => {
+      const transform = document.querySelector('#view').getScreenCTM();
+      const point = new DOMPoint(x, y).matrixTransform(transform);
+      return Math.hypot(point.x - screenX, point.y - screenY) < .5 && Math.abs(transform.a - scale) < .05;
+    }, { x, y, screenX, screenY, scale });
+  }
+  async function tap(x, y) {
+    await touch('touchStart', [await screenPoint(x, y)]);
+    await touch('touchEnd');
+  }
+
+  await resistor.click();
+  const initialZoom = await zoom();
+  const center = await screenPoint(1, -1);
+  const movedCenter = [center[0] + 48, center[1] - 30];
+  await touch('touchStart', pair(center, 56).slice(0, 1));
+  assert.equal(await device.count(), 0);
+  await touch('touchStart', pair(center, 56));
+  await touch('touchMove', pair(center, 84));
+  await waitForView([1, -1], center, initialZoom * 1.5);
+  await touch('touchMove', pair(movedCenter, 84));
+  await waitForView([1, -1], movedCenter, initialZoom * 1.5);
+  await touch('touchMove', pair(movedCenter, 42));
+  await waitForView([1, -1], movedCenter, initialZoom * .75);
+  await touch('touchEnd');
+  await waitForView([1, -1], movedCenter, initialZoom * .75);
+  assert.equal(await device.count(), 0);
+
+  await touch('touchStart', [await screenPoint(-2, 0)]);
+  await touch('touchCancel');
+  assert.equal(await device.count(), 0);
+  await tap(-2, 0);
+  assert.equal(await device.count(), 1);
+  await page.locator('[data-symbol="capacitor"]').click();
+  await tap(4, 0);
+  assert.equal(await device.count(), 2);
+  const [rx, ry] = await screenPoint(-2, 0);
+  await touch('touchStart', [[rx, ry]]);
+  await touch('touchStart', [[rx, ry], [rx + 60, ry]]);
+  await touch('touchEnd');
+  assert.equal(await page.locator('[name="x"]').inputValue(), '4');
+
+  await page.locator('button[data-mode="wire"]').click();
+  const wireCenter = await screenPoint(-1, -3);
+  const translatedWireCenter = [wireCenter[0] - 42, wireCenter[1] + 32];
+  const wireZoom = await zoom();
+  await touch('touchStart', pair(wireCenter, 36));
+  await touch('touchMove', pair(translatedWireCenter, 36));
+  await waitForView([-1, -3], translatedWireCenter, wireZoom);
+  await touch('touchEnd');
+  assert.equal(await page.locator('#overlay polyline').count(), 0);
+  await tap(0, 0);
+  await page.locator('#overlay polyline').waitFor({ state: 'attached' });
+  await tap(2, 0);
+  const wires = page.locator('#art [data-kind="wire"] polyline:not([stroke="transparent"])');
+  assert.deepEqual(await wires.evaluateAll(paths => paths.map(path => path.getAttribute('points'))), ['0,0 2,0']);
+
+  const preview = page.getByRole('button', { name: 'Figure Preview' });
+  await page.evaluate(async () => { await document.fonts.ready; });
+  const editorCenter = await screenPoint(0, 0);
+  await preview.click();
+  const previewCenter = await screenPoint(0, 0);
+  const shifted = [previewCenter[0] + 30, previewCenter[1] + 22];
+  const previewZoom = await zoom();
+  await touch('touchStart', pair(previewCenter, 50));
+  await touch('touchMove', pair(shifted, 40));
+  await waitForView([0, 0], shifted, previewZoom * .8);
+  await touch('touchEnd');
+  assert.equal(await preview.getAttribute('aria-pressed'), 'true');
+  await preview.click();
+  await waitForView([0, 0], editorCenter, wireZoom);
+});
+
 test('CircuiTikZ flags an unsupported imported label and accepts the edited project', async () => {
   const figure = emptyFigure();
   const unsupported = String.raw`\extraLabelMacro{V}`;

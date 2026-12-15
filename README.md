@@ -17,7 +17,8 @@ To draw a shared supply rail, place two or more upright **Supply** symbols at th
 | Select multiple objects | Drag a box in **Select** mode. **Ctrl+click** toggles one object and **Ctrl+drag** toggles objects inside the box. |
 | Move the selection | Drag it or press **M** and use the mouse or arrow keys. Each arrow key moves one grid square. Click or press **Enter** to place it. Press **Esc** to cancel. |
 | Adjust the grid | Press **G** to halve the spacing or **Shift+G** to double it. The spacing ranges from 0.25 to 8, with 1 as the default. |
-| Pan | Choose **Pan** and drag. In **Select** mode, hold **Space** while dragging. Middle-button drag also pans. |
+| Pan | Choose **Pan** and drag, hold **Space** while dragging in **Select** mode, or drag with the middle mouse button. On touchscreens, drag with two fingers. |
+| Zoom | Scroll or pinch on the canvas. |
 | Edit an object | Use **Selection** to edit its name, label format, position, or orientation. |
 | Delete the selection | **Backspace** or **Delete** |
 | Cut, copy, and paste | **Ctrl+X**, **Ctrl+C**, and **Ctrl+V** |
