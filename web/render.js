@@ -1,7 +1,7 @@
 import { svg } from './dom.js';
-import { fontStack, schematicFonts } from './fonts.js';
-import { previewRuns } from './format.js';
-import { arrowShapes, deviceLabel, junctionPoints, noteLabel, refKey, transform } from './model.js';
+import { fontStack, schematicFonts } from './fonts.js?v=7';
+import { previewRuns } from './format.js?v=7';
+import { arrowShapes, deviceLabel, junctionPoints, noteLabel, refKey, transform } from './model.js?v=7';
 import { symbols } from './symbols.js';
 
 const normalStroke = .078;

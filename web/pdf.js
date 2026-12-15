@@ -1,6 +1,6 @@
 import { svg } from './dom.js';
-import { embeddedFontStyle, encodedFont } from './fonts.js';
-import { drawingBounds, millimetresPerGridStep } from './render.js';
+import { embeddedFontStyle, encodedFont } from './fonts.js?v=7';
+import { drawingBounds, millimetresPerGridStep } from './render.js?v=7';
 
 const pointsPerMillimetre = 72 / 25.4;
 

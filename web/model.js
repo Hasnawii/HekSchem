@@ -1,5 +1,9 @@
 import { symbols } from './symbols.js';
-import { fontKey } from './fonts.js';
+import { fontKey } from './fonts.js?v=7';
+
+export const maxProjectBytes = 5 * 1024 * 1024;
+export const maxLabelLength = 4096;
+const maxProjectItems = 10000;
 
 export const emptyFigure = font => ({ version: 2, font: fontKey(font), devices: [], wires: [], notes: [], junctions: [] });
 export const pointKey = ([x, y]) => `${x},${y}`;
@@ -191,7 +195,7 @@ export function deleteSelection(figure, selection) {
   }
 }
 
-export function pasteSelection(figure, fragment, at) {
+export function pasteSelection(figure, fragment, at, { renumber = true } = {}) {
   const anchor = fragment.devices[0]?.at ?? fragment.notes[0]?.at ?? fragment.wires[0]?.[0];
   if (!anchor) return [];
   const occupied = new Set([...figure.devices.map(device => device.at), ...figure.notes.map(note => note.at),
@@ -201,10 +205,13 @@ export function pasteSelection(figure, fragment, at) {
   const offset = point => add(point, delta);
   const routes = fragment.wires.map(wire => wire.map(offset));
   const selected = [];
+  const usedNames = new Set(figure.devices.map(device => device.text));
 
   for (const device of fragment.devices) {
+    const text = renumber ? copiedDeviceName(device, usedNames) : device.text;
+    usedNames.add(text);
     selected.push({ kind: 'device', index: figure.devices.length });
-    addDevice(figure, { ...device, at: offset(device.at) });
+    addDevice(figure, { ...device, at: offset(device.at), text });
   }
   for (const note of fragment.notes) {
     selected.push({ kind: 'note', index: figure.notes.length });
@@ -223,12 +230,24 @@ export function pasteSelection(figure, fragment, at) {
     routes.some(route => wire.every(point => onSegment(point, route))) ? [{ kind: 'wire', index }] : []));
 }
 
+function nextDeviceNumber(prefix, used) {
+  let i = 1;
+  while ([prefix + i, `${prefix}_${i}`, `${prefix}_{${i}}`].some(label => used.has(label))) i++;
+  return i;
+}
+
+function copiedDeviceName(device, used) {
+  const { prefix } = symbols[device.kind];
+  const suffix = device.text.slice(prefix.length);
+  if (!prefix || !device.text.startsWith(prefix) || !/^(?:_?[1-9]\d*|_\{[1-9]\d*\})$/.test(suffix)) return device.text;
+  return prefix + suffix.replace(/\d+/, String(nextDeviceNumber(prefix, used)));
+}
+
 export function newDevice(figure, kind, at, rotation = 0, flipped = false) {
   const { prefix, defaultLabel } = symbols[kind];
   const used = new Set(figure.devices.map(device => device.text));
-  let i = 1;
-  while (prefix && [prefix + i, `${prefix}_${i}`, `${prefix}_{${i}}`].some(label => used.has(label))) i++;
-  return { kind, at, text: prefix ? `${prefix}_${i}` : defaultLabel, style: 'simple', rotation, flipped, label_shift: [0, 0] };
+  const text = prefix ? `${prefix}_${nextDeviceNumber(prefix, used)}` : defaultLabel;
+  return { kind, at, text, style: 'simple', rotation, flipped, label_shift: [0, 0] };
 }
 
 function validatePoint(value) {
@@ -236,28 +255,44 @@ function validatePoint(value) {
   return value;
 }
 
+export function parseProjectJson(raw) {
+  if (raw.length > maxProjectBytes) throw new Error('Project files must be 5 MiB or smaller.');
+  try {
+    return JSON.parse(raw.trimStart());
+  } catch {
+    throw new Error('This file is not valid JSON.');
+  }
+}
+
 export function readFigure(raw) {
-  const data = JSON.parse(raw);
+  return validateFigure(parseProjectJson(raw));
+}
+
+export function validateFigure(data) {
   if (!data || ![1, 2].includes(data.version)) throw new Error('Unsupported SchemHek project format.');
-  if (![data.devices, data.wires, data.notes, data.junctions].every(Array.isArray)) {
+  const collections = [data.devices, data.wires, data.notes, data.junctions];
+  if (!collections.every(Array.isArray)) {
     throw new Error('The project must contain lists of devices, wires, labels, and junctions.');
+  }
+  if (collections.reduce((total, items) => total + items.length, 0) > maxProjectItems) {
+    throw new Error('This schematic exceeds the 10,000-item limit.');
   }
   const figure = emptyFigure(data.font);
   const label = item => {
-    const { math, ...rest } = item;
+    const { text, math, rotation, flipped, at } = item;
     const style = data.version === 1 ? (math ? 'latex' : 'plain') : item.style;
-    if (typeof item.text !== 'string' || !['latex', 'plain', 'simple'].includes(style) ||
-      !Number.isSafeInteger(item.rotation) || typeof item.flipped !== 'boolean') throw new Error('Invalid label or orientation.');
-    return { ...rest, style, at: validatePoint(item.at) };
+    if (typeof text !== 'string' || text.length > maxLabelLength || !['latex', 'plain', 'simple'].includes(style) ||
+      !Number.isSafeInteger(rotation) || typeof flipped !== 'boolean') throw new Error('Invalid label or orientation.');
+    return { at: validatePoint(at), text, style, rotation, flipped };
   };
   figure.devices = data.devices.map(item => {
-    if (!item || typeof item !== 'object') throw new Error('Invalid device.');
-    if (!Object.hasOwn(symbols, item.kind)) throw new Error(`Unknown symbol ${item.kind}.`);
-    return { ...label(item), label_shift: validatePoint(item.label_shift) };
+    if (!item || typeof item.kind !== 'string') throw new Error('Invalid device.');
+    if (!Object.hasOwn(symbols, item.kind)) throw new Error('The project contains an unknown symbol.');
+    return { kind: item.kind, ...label(item), label_shift: validatePoint(item.label_shift) };
   });
   figure.notes = data.notes.map(item => {
     if (!item || typeof item.arrow !== 'boolean') throw new Error('Invalid annotation.');
-    return label(item);
+    return { ...label(item), arrow: item.arrow };
   });
   figure.wires = data.wires.map(wire => {
     if (!Array.isArray(wire) || wire.length !== 2) throw new Error('Invalid wire segment.');

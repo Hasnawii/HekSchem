@@ -1,12 +1,13 @@
 import { html, svg } from './dom.js';
-import { exportFigure } from './export.js';
-import { fontStack, schematicFonts } from './fonts.js';
-import { renderInspector } from './inspector.js';
+import { exportFigure } from './export.js?v=7';
+import { fontStack, schematicFonts } from './fonts.js?v=7';
+import { renderInspector } from './inspector.js?v=7';
 import {
   add, addDevice, addWire, arrowShapes, connectionAt, copySelection, deleteSelection, deviceLabel, elbow, emptyFigure,
-  equal, moveGroup, newDevice, noteLabel, pasteSelection, readFigure, refKey, replaceDevice, toggleJunction, transform,
-} from './model.js';
-import { circle, drawLabel, drawPath, drawingBounds, renderFigure, symbolDrawing, symbolThumbnail } from './render.js';
+  equal, maxProjectBytes, moveGroup, newDevice, noteLabel, parseProjectJson, pasteSelection, readFigure, refKey,
+  replaceDevice, toggleJunction, transform, validateFigure,
+} from './model.js?v=7';
+import { circle, drawLabel, drawPath, drawingBounds, renderFigure, symbolDrawing, symbolThumbnail } from './render.js?v=7';
 import { symbols, symbolGroups } from './symbols.js';
 
 const $ = selector => document.querySelector(selector);
@@ -21,6 +22,9 @@ const untitledName = 'Untitled schematic';
 // Keep selections copied in older releases readable after the rename.
 const clipboardType = 'hekschem-selection';
 const maximumZoom = 95;
+const moveSteps = new Map([
+  ['arrowleft', [-1, 0]], ['arrowright', [1, 0]], ['arrowup', [0, -1]], ['arrowdown', [0, 1]],
+]);
 const state = {
   figure: emptyFigure(), saved: JSON.stringify(emptyFigure()), name: '',
   mode: 'select', symbol: null, rotation: 0, flipped: false, selection: [], route: [], horizontal: true,
@@ -296,7 +300,8 @@ function clickTool(at) {
 
 function gestureDelta(gesture, point) {
   const from = gesture.from ?? snap(gesture.start), to = snap(point);
-  const delta = [to[0] - from[0], to[1] - from[1]];
+  let delta = [to[0] - from[0], to[1] - from[1]];
+  if (gesture.keyboard) delta = add(delta, gesture.keyboardOffset);
   if (state.selection.length === 1 && state.selection[0].kind === 'wire') {
     const [a, b] = state.figure.wires[state.selection[0].index];
     return a[1] === b[1] ? [0, delta[1]] : [delta[0], 0];
@@ -308,10 +313,10 @@ function startKeyboardMove() {
   if (state.preview || state.mode !== 'select' || !state.selection.length || state.gesture) return;
   const point = state.pointer ?? [stage.clientWidth / 2, stage.clientHeight / 2];
   state.pointer = point;
-  state.gesture = { type: 'move', from: snap(point), dragged: true, keyboard: true };
+  state.gesture = { type: 'move', from: snap(point), dragged: true, keyboard: true, keyboardOffset: [0, 0] };
   stage.classList.add('moving');
   stage.focus({ preventScroll: true });
-  showStatus('Click or press Enter to place. Esc cancels.');
+  showStatus('Arrow keys move. Enter or click places. Esc cancels.');
   scheduleOverlay();
 }
 
@@ -527,6 +532,10 @@ $('#file-input').addEventListener('change', async event => {
   const file = event.target.files[0];
   event.target.value = '';
   if (!file) return;
+  if (file.size > maxProjectBytes) {
+    showStatus('Project files must be 5 MiB or smaller.');
+    return;
+  }
   try {
     const figure = readFigure(await file.text());
     if (canReplaceProject()) { changeProject(figure, file.name.replace(/\.json$/i, '')); showStatus(`Opened ${file.name}`); }
@@ -551,8 +560,8 @@ $('#rotate').addEventListener('click', () => manipulate(false));
 $('#flip').addEventListener('click', () => manipulate(true));
 $('#preview').addEventListener('click', togglePreview);
 $('#fit').addEventListener('click', fit);
-for (const [value, font] of Object.entries(schematicFonts)) {
-  const option = html('option', font.name);
+for (const [value, { family }] of Object.entries(schematicFonts)) {
+  const option = html('option', family);
   option.value = value;
   fontPicker.append(option);
 }
@@ -587,7 +596,7 @@ for (const eventName of ['copy', 'cut']) {
     if (!event.clipboardData || state.preview || !state.selection.length || editingText(event.target) ||
       document.querySelector('dialog[open]') || document.getSelection()?.isCollapsed === false) return;
     const fragment = copySelection(state.figure, state.selection);
-    event.clipboardData.setData('text/plain', JSON.stringify({ type: clipboardType, ...fragment }));
+    event.clipboardData.setData('text/plain', JSON.stringify({ type: clipboardType, cut: eventName === 'cut', ...fragment }));
     event.preventDefault();
     if (eventName === 'cut') removeSelection();
     showStatus(eventName === 'cut' ? 'Selection cut' : 'Selection copied');
@@ -596,11 +605,12 @@ for (const eventName of ['copy', 'cut']) {
 
 document.addEventListener('paste', event => {
   if (!event.clipboardData || state.preview || editingText(event.target) || document.querySelector('dialog[open]')) return;
-  let fragment;
+  let fragment, renumber;
   try {
-    const raw = event.clipboardData.getData('text/plain');
-    if (JSON.parse(raw)?.type !== clipboardType) return;
-    fragment = readFigure(raw);
+    const data = parseProjectJson(event.clipboardData.getData('text/plain'));
+    if (data?.type !== clipboardType) return;
+    fragment = validateFigure(data);
+    renumber = data.cut !== true;
   } catch {
     return;
   }
@@ -608,7 +618,7 @@ document.addEventListener('paste', event => {
   event.preventDefault();
   const point = state.pointer ?? [stage.clientWidth / 2, stage.clientHeight / 2];
   remember();
-  state.selection = pasteSelection(state.figure, fragment, snap(point));
+  state.selection = pasteSelection(state.figure, fragment, snap(point), { renumber });
   setMode('select');
   showStatus('Selection pasted');
 });
@@ -617,6 +627,7 @@ document.addEventListener('keydown', event => {
   if (document.querySelector('dialog[open]')) return;
   const key = event.key.toLowerCase();
   const control = event.ctrlKey || event.metaKey;
+  const moveStep = moveSteps.get(key);
   if (control && key === 's') {
     event.preventDefault();
     openSaveDialog();
@@ -637,6 +648,10 @@ document.addEventListener('keydown', event => {
     setMode('select');
   } else if (!control && key === 'm') {
     startKeyboardMove();
+  } else if (!control && !event.altKey && moveStep && state.gesture?.keyboard) {
+    event.preventDefault();
+    state.gesture.keyboardOffset = add(state.gesture.keyboardOffset, moveStep);
+    scheduleOverlay();
   } else if (key === 'enter' && state.gesture?.keyboard) {
     event.preventDefault();
     placeKeyboardMove(state.pointer);

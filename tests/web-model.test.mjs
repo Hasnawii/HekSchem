@@ -3,8 +3,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { symbols, symbolGroups } from '../web/symbols.js';
 import { schematicFonts } from '../web/fonts.js';
-import { addDevice, addWire, copySelection, deleteSelection, emptyFigure, junctionPoints, moveGroup, newDevice,
-  pasteSelection, pins, readFigure, replaceDevice, toggleJunction } from '../web/model.js';
+import { addDevice, addWire, copySelection, deleteSelection, emptyFigure, junctionPoints, maxLabelLength, maxProjectBytes,
+  moveGroup, newDevice, pasteSelection, pins, readFigure, replaceDevice, toggleJunction } from '../web/model.js';
 import { exportFigure } from '../web/export.js';
 import { exportTex, labelTex, previewRuns } from '../web/format.js';
 
@@ -134,6 +134,37 @@ test('copying only a device label pastes an independent annotation', () => {
   assert.deepEqual(figure.notes[0].at, [4, 2]);
 });
 
+test('pasted copies get the next free reference numbers in the same family', () => {
+  const figure = emptyFigure();
+  addDevice(figure, { ...newDevice(figure, 'nmos', [0, 0]), text: 'M1', style: 'plain' });
+  addDevice(figure, newDevice(figure, 'pmos4', [6, 0]));
+  const copied = copySelection(figure, [{ kind: 'device', index: 0 }, { kind: 'device', index: 1 }]);
+
+  pasteSelection(figure, copied, [0, 6]);
+  assert.deepEqual(figure.devices.map(device => device.text), ['M1', 'M_2', 'M3', 'M_4']);
+  assert.equal(figure.devices[2].style, 'plain');
+
+  addDevice(figure, { ...newDevice(figure, 'nmos4', [0, 12]), text: 'M_{5}', style: 'latex' });
+  pasteSelection(figure, copied, [0, 18]);
+  assert.deepEqual(figure.devices.slice(-2).map(device => device.text), ['M6', 'M_7']);
+  assert.deepEqual(copied.devices.map(device => device.text), ['M1', 'M_2']);
+});
+
+test('pasting cut devices and copied custom labels keeps their names', () => {
+  const figure = emptyFigure();
+  addDevice(figure, { ...newDevice(figure, 'voltage', [0, 0]), text: 'V_{IN}' });
+  addDevice(figure, { ...newDevice(figure, 'resistor', [6, 0]), text: 'R_{4}', style: 'latex' });
+  const selection = [{ kind: 'device', index: 0 }, { kind: 'device', index: 1 }];
+  const copied = copySelection(figure, selection);
+  const pasted = pasteSelection(figure, copied, [0, 6]);
+  assert.deepEqual(figure.devices.slice(-2).map(device => device.text), ['V_{IN}', 'R_{1}']);
+
+  const cut = copySelection(figure, pasted);
+  deleteSelection(figure, pasted);
+  pasteSelection(figure, cut, [0, 12], { renumber: false });
+  assert.deepEqual(figure.devices.slice(-2).map(device => device.text), ['V_{IN}', 'R_{1}']);
+});
+
 test('deleting a group keeps live junctions and removes orphaned ones', () => {
   const figure = emptyFigure();
   addDevice(figure, newDevice(figure, 'port', [0, 0]));
@@ -161,6 +192,27 @@ test('project import validates collections and keeps legacy label formatting', (
   assert(!Object.hasOwn(note, 'math'));
 });
 
+test('project import rejects unrelated, invalid and oversized JSON before use', () => {
+  assert.throws(() => readFigure('{"device":"NMOS"}'), /Unsupported SchemHek project/);
+  assert.throws(() => readFigure('{"version":2'), /not valid JSON/);
+  assert.throws(() => readFigure(' '.repeat(maxProjectBytes + 1)), /5 MiB or smaller/);
+  const figure = emptyFigure();
+  const device = newDevice(figure, 'nmos', [0, 0]);
+  figure.devices = [{ ...device, kind: ['nmos'] }];
+  assert.throws(() => readFigure(JSON.stringify(figure)), /Invalid device/);
+  figure.devices = [{ ...device, text: 'x'.repeat(maxLabelLength + 1) }];
+  assert.throws(() => readFigure(JSON.stringify(figure)), /Invalid label/);
+  figure.devices = Array(10001).fill(device);
+  assert.throws(() => readFigure(JSON.stringify(figure)), /10,000-item limit/);
+});
+
+test('project import keeps schematic fields and drops unknown device data', () => {
+  const figure = emptyFigure();
+  const device = newDevice(figure, 'nmos', [0, 0]);
+  figure.devices = [{ ...device, libraryMetadata: { spiceModel: 'example' } }];
+  assert.deepEqual(readFigure(JSON.stringify(figure)).devices, [device]);
+});
+
 test('the browser export entry point returns standalone CircuiTikZ', async () => {
   const figure = emptyFigure();
   addDevice(figure, newDevice(figure, 'capacitor', [0, 0]));
@@ -174,9 +226,11 @@ test('schematic fonts round-trip, default old files to serif, and apply TeX fami
     const figure = emptyFigure(font);
     addDevice(figure, newDevice(figure, 'led', [0, 0]));
     assert.equal(readFigure(JSON.stringify(figure)).font, font);
-    const { texFamily, mathAlphabet } = schematicFonts[font];
+    const { texFamily, mathAlphabet, texPackages = [] } = schematicFonts[font];
     if (texFamily) assert(exportTex(figure).includes('\\' + texFamily + '\\fontsize'));
     if (mathAlphabet) assert(exportTex(figure).includes('\\(' + '\\' + mathAlphabet + '{D_'));
+    for (const name of texPackages) assert(exportTex(figure).includes(`\\usepackage{${name}}`));
+    assert.match(exportTex(emptyFigure(font)), /\\path \(0,0\) rectangle \(1,1\);/);
   }
   for (const version of [1, 2]) {
     const { devices, wires, notes, junctions } = emptyFigure();

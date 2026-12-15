@@ -1,6 +1,6 @@
-import { arrowShapes, deviceLabel, junctionPoints, noteLabel, transform } from './model.js';
+import { arrowShapes, deviceLabel, junctionPoints, noteLabel, transform } from './model.js?v=7';
 import { symbols } from './symbols.js';
-import { fontKey, schematicFonts } from './fonts.js';
+import { fontKey, schematicFonts } from './fonts.js?v=7';
 
 const mathSymbols = Object.fromEntries('alpha beta gamma delta Delta epsilon theta lambda mu pi rho sigma tau phi omega Omega pm times cdot rightarrow'
   .split(' ').map((name, i) => [name, [...'αβγδΔεθλμπρστφωΩ±×·→'][i]]));
@@ -81,12 +81,14 @@ export function exportTex(figure) {
   const coord = ([x, y]) => `(${x.toFixed(4)},${(-y || 0).toFixed(4)})`;
   const path = ({ points, fill }) => `  \\${fill ? 'fill' : 'draw'} ${points.map(coord).join(' -- ')}${fill ? ' -- cycle' : ''};`;
   const anchors = { s: 'south', se: 'south east', sw: 'south west', e: 'east', w: 'west', n: 'north', center: 'center' };
-  const { texFamily } = schematicFonts[fontKey(figure.font)];
+  const { texFamily, texPackages = [] } = schematicFonts[fontKey(figure.font)];
   const label = ({ at, anchor }, item) =>
     `  \\node[anchor=${anchors[anchor]},inner sep=0pt] at ${coord(at)} {${labelTex(item.text, item.style, figure.font)}};`;
   const lines = [String.raw`\documentclass[10pt,border=2pt]{standalone}`, String.raw`\usepackage{circuitikz}`,
+    ...texPackages.map(name => `\\usepackage{${name}}`),
     String.raw`\begin{document}`, String.raw`\begin{circuitikz}[x=2.5mm,y=2.5mm,line width=0.55pt,line cap=round,line join=round]`,
     (texFamily ? '\\' + texFamily : '') + String.raw`\fontsize{9}{11}\selectfont`, '  % Explicit wire segments'];
+  const preambleLength = lines.length;
   for (const points of figure.wires) lines.push(path({ points }));
   for (const device of figure.devices) {
     lines.push(`  % ${device.kind}`);
@@ -99,6 +101,6 @@ export function exportTex(figure) {
     for (const shape of arrowShapes(note)) lines.push(path(shape));
     if (note.text) lines.push(label(noteLabel(note), note));
   }
-  if (lines.length === 6) lines.push(String.raw`  \path (0,0) rectangle (1,1);`);
+  if (lines.length === preambleLength) lines.push(String.raw`  \path (0,0) rectangle (1,1);`);
   return lines.concat([String.raw`\end{circuitikz}`, String.raw`\end{document}`, '']).join('\n');
 }

@@ -13,6 +13,16 @@
   src: url("./vendor/DejaVuSansMono.ttf") format("truetype");
   font-display: swap;
 }
+@font-face {
+  font-family: "Liberation Serif";
+  src: url("./vendor/LiberationSerif-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Liberation Sans";
+  src: url("./vendor/LiberationSans-Regular.ttf") format("truetype");
+  font-display: swap;
+}
 
 :root {
   color-scheme: light;

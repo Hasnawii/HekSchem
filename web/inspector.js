@@ -1,6 +1,6 @@
 import { html } from './dom.js';
-import { previewRuns } from './format.js';
-import { equal } from './model.js';
+import { previewRuns } from './format.js?v=7';
+import { equal, maxLabelLength } from './model.js?v=7';
 import { symbols } from './symbols.js';
 
 const labelFormats = {
@@ -64,6 +64,7 @@ export function renderInspector(target, figure, selection, onEdit) {
   const form = html('form', undefined, 'property-form');
   const text = html('input');
   text.name = 'label';
+  text.maxLength = maxLabelLength;
   text.autocomplete = 'off';
   text.value = item.text;
   const originalText = text.value;

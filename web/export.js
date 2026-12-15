@@ -1,7 +1,7 @@
 import { svg } from './dom.js';
-import { embeddedFontStyle, encodedFont, schematicFonts } from './fonts.js';
-import { exportTex } from './format.js';
-import { drawingBounds, millimetresPerGridStep, renderFigure } from './render.js';
+import { embeddedFontStyle, encodedFont, schematicFonts } from './fonts.js?v=7';
+import { exportTex } from './format.js?v=7';
+import { drawingBounds, millimetresPerGridStep, renderFigure } from './render.js?v=7';
 
 const svgBlob = image => new Blob([new XMLSerializer().serializeToString(image)], {
   type: 'image/svg+xml;charset=utf-8',
@@ -67,7 +67,7 @@ export async function exportFigure(figure, kind, filename) {
   const font = schematicFonts[figure.font];
   renderFigure(drawing, figure, { print: true });
   if (kind === 'pdf') {
-    const { exportPdf } = await import('./pdf.js');
+    const { exportPdf } = await import('./pdf.js?v=7');
     return exportPdf(drawing, filename, font);
   }
 

@@ -1,12 +1,16 @@
 export const defaultFont = 'serif';
 
 export const schematicFonts = {
-  serif: { name: 'Serif', family: 'DejaVu Serif', file: 'DejaVuSerif.ttf', fallback: 'Cambria, Georgia, serif',
+  serif: { family: 'DejaVu Serif', file: 'DejaVuSerif.ttf', fallback: 'Cambria, Georgia, serif',
     texFamily: '', mathAlphabet: '' },
-  sans: { name: 'Sans serif', family: 'DejaVu Sans', file: 'DejaVuSans.ttf', fallback: 'Arial, sans-serif',
+  sans: { family: 'DejaVu Sans', file: 'DejaVuSans.ttf', fallback: 'Arial, sans-serif',
     texFamily: 'sffamily', mathAlphabet: 'mathsf' },
-  mono: { name: 'Monospace', family: 'DejaVu Sans Mono', file: 'DejaVuSansMono.ttf', fallback: 'monospace',
+  mono: { family: 'DejaVu Sans Mono', file: 'DejaVuSansMono.ttf', fallback: 'monospace',
     texFamily: 'ttfamily', mathAlphabet: 'mathtt' },
+  'liberation-serif': { family: 'Liberation Serif', file: 'LiberationSerif-Regular.ttf',
+    fallback: '"Times New Roman", serif', texFamily: '', mathAlphabet: '', texPackages: ['newtxtext', 'newtxmath'] },
+  'liberation-sans': { family: 'Liberation Sans', file: 'LiberationSans-Regular.ttf',
+    fallback: 'Arial, sans-serif', texFamily: 'sffamily', mathAlphabet: 'mathsf', texPackages: ['helvet'] },
 };
 
 export const fontKey = key => typeof key === 'string' && Object.hasOwn(schematicFonts, key) ? key : defaultFont;
