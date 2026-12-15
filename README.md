@@ -22,7 +22,7 @@ The **Keyboard shortcuts** button lists the remaining controls. On macOS, use **
 
 The library groups transistors, passives, diodes, sources and terminals, switches, and amplifiers and blocks. It includes N- and P-channel JFETs, LEDs, Zener and Schottky diodes, polarized capacitors, potentiometers, transformers, single cells, two-cell batteries, AC voltage sources, and SPST and SPDT switches.
 
-The default **Simple** label format accepts `V_BIAS` for a subscript, `V^2` for a superscript, and `I_BIAS = 100 uA` for a current label with µA. Use braces for multi-word scripts, as in `V_{input bias}`. **Plain text** keeps the input literal. **LaTeX** accepts math fragments and previews common notation.
+The default **Simple** label format accepts `V_BIAS` for a subscript, `V^2` for a superscript, and `I_BIAS = 100 uA` for a current label with µA. Use braces for multi-word scripts, as in `V_{input bias}`. **Plain text** keeps the input literal. **LaTeX** accepts math fragments and previews common notation. Drag a device label to reposition it independently of its symbol.
 
 Choose **Label font** in the toolbar to apply serif, sans serif, or monospace to all labels in the schematic. The choice is stored in the project and also applies to labels added later. PDF and SVG embed the selected font, PNG uses it for rendering, and CircuiTikZ uses the corresponding LaTeX font family.
 
@@ -49,7 +49,11 @@ node --test
 
 ### Publishing updates
 
-When a push to `main` changes `web/` or the publishing workflow, **Publish SchemHek** runs the tests and publishes the site to GitHub Pages if they pass. Changes to this README appear on GitHub as soon as they are pushed. To republish manually, run **Publish SchemHek** from the **Actions** tab. [Publishing workflow](.github/workflows/pages.yml)
+When a push to `main` changes `web/`, the project license, or the publishing workflow, **Publish SchemHek** runs the tests and publishes the site to GitHub Pages if they pass. Changes to this README appear on GitHub as soon as they are pushed. To republish manually, run **Publish SchemHek** from the **Actions** tab. [Publishing workflow](.github/workflows/pages.yml)
+
+## License
+
+SchemHek’s original code and documentation are available under the [MIT License](LICENSE). Bundled libraries and fonts are distributed under their own licenses.
 
 ### Third-party licenses
 

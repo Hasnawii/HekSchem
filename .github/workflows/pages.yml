@@ -6,6 +6,7 @@ on:
     paths:
       - 'web/**'
       - '.github/workflows/pages.yml'
+      - 'LICENSE'
   workflow_dispatch:
 
 concurrency:
@@ -28,6 +29,8 @@ jobs:
           package-manager-cache: false
       - run: node --test
       - uses: actions/configure-pages@v6
+      - name: Include the project license
+        run: cp LICENSE web/LICENSE.txt
       - uses: actions/upload-pages-artifact@v5
         with:
           path: web
