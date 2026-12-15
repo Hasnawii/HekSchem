@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="A browser-based circuit schematic editor for documentation.">
   <title>SchemHek</title>
-  <link rel="stylesheet" href="./style.css?v=7">
-  <script type="module" src="./app.js?v=8"></script>
+  <link rel="stylesheet" href="./style.css?v=8">
+  <script type="module" src="./app.js?v=9"></script>
 </head>
 <body>
   <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -131,6 +131,14 @@
     </form>
   </dialog>
 
+  <dialog id="tex-export-dialog" aria-labelledby="tex-export-title" aria-describedby="tex-export-message">
+    <form method="dialog" class="property-form">
+      <h2 id="tex-export-title">CircuiTikZ export</h2>
+      <p id="tex-export-message" class="property-hint"></p>
+      <div class="dialog-actions"><button class="button">OK</button></div>
+    </form>
+  </dialog>
+
   <dialog id="help-dialog" aria-labelledby="shortcut-title">
     <form method="dialog">
       <h2 id="shortcut-title">Keyboard shortcuts</h2>
@@ -145,7 +153,9 @@
         <dt>Move selection</dt><dd><kbd>M</kbd>, then arrow keys or mouse</dd>
         <dt>Finer / coarser grid</dt><dd><kbd>G</kbd> / <kbd>Shift G</kbd></dd>
         <dt>Toggle selection</dt><dd><kbd>Ctrl</kbd> + click or drag</dd>
-        <dt>Pan / zoom</dt><dd>Middle drag / scroll</dd>
+        <dt>Delete selection</dt><dd><kbd>Delete</kbd> or <kbd>Backspace</kbd></dd>
+        <dt>Pan</dt><dd><kbd>Space</kbd> + drag in Select mode, or middle drag</dd>
+        <dt>Zoom</dt><dd>Scroll</dd>
         <dt>Fit drawing</dt><dd><kbd>F</kbd></dd>
         <dt>Figure preview</dt><dd><kbd>P</kbd></dd>
         <dt>Save / open project</dt><dd><kbd>Ctrl S</kbd> / <kbd>Ctrl O</kbd></dd>

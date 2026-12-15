@@ -1,0 +1,11 @@
+{
+  "name": "schemhek",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "test:browser": "node --test tests/browser/editor.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
+}

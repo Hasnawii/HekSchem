@@ -1,12 +1,12 @@
 import { html } from './dom.js';
-import { previewRuns } from './format.js?v=8';
+import { previewRuns } from './format.js?v=9';
 import { equal, isGridCoordinate, maxLabelLength, minimumGridStep } from './model.js?v=8';
 import { symbols } from './symbols.js?v=8';
 
 const labelFormats = {
   simple: { name: 'Simple', hint: 'Use V_OUT for a subscript, V^2 for a superscript, or 100 uA for microamps.' },
   plain: { name: 'Plain text', hint: 'Displays exactly what you type. V_OUT keeps its underscore.' },
-  latex: { name: 'LaTeX', hint: String.raw`Enter a math fragment such as V_{\mathrm{OUT}}. Leave out the $ signs.` },
+  latex: { name: 'LaTeX', hint: String.raw`Use math notation such as V_{\mathrm{OUT}} or \frac{I}{2}. Leave out the $ signs.` },
 };
 
 function propertyRows(entries) {

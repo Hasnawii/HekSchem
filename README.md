@@ -17,7 +17,9 @@ To draw a shared supply rail, place two or more upright **Supply** symbols at th
 | Select multiple objects | Drag a box in **Select** mode. **Ctrl+click** toggles one object and **Ctrl+drag** toggles objects inside the box. |
 | Move the selection | Drag it or press **M** and use the mouse or arrow keys. Each arrow key moves one grid square. Click or press **Enter** to place it. Press **Esc** to cancel. |
 | Adjust the grid | Press **G** to halve the spacing or **Shift+G** to double it. The spacing ranges from 0.25 to 8, with 1 as the default. |
+| Pan | Hold **Space** and drag in **Select** mode, or drag with the middle mouse button. |
 | Edit an object | Use **Selection** to edit its name, label format, position, or orientation. |
+| Delete the selection | **Backspace** or **Delete** |
 | Cut, copy, and paste | **Ctrl+X**, **Ctrl+C**, and **Ctrl+V** |
 | Undo and redo | **Ctrl+Z** and **Ctrl+Shift+Z** |
 
@@ -37,11 +39,13 @@ Choose **Label font** in the toolbar to set the typeface for all schematic label
 
 Choose **Export → PDF vector figure** to download a cropped PDF with vector strokes and selectable labels. PDF and image export use the same label preview as the canvas. If a label needs characters outside the bundled PDF font, the browser opens its print dialog. Choose **Save as PDF** there. For full LaTeX typesetting, export CircuiTikZ and compile it in your LaTeX setup.
 
-The **Export** menu also offers SVG, PNG, and standalone CircuiTikZ source. Use **Figure Preview** or press **P** to review the drawing on white with the grid and selection highlights hidden. The preview fits the drawing to the window, and you can zoom in to check details. Preview zoom affects only the view on screen.
+The **Export** menu also offers SVG, PNG, and standalone CircuiTikZ source. CircuiTikZ supports LaTeX math labels with Greek symbols, scripts, fractions, square roots, and common formatting commands such as `\mathrm` and `\text`. If an export flags a label, edit the expression or choose **Plain text** to print it as typed.
+
+Use **Figure Preview** or press **P** to review the drawing on white with the grid and selection highlights hidden. The preview fits the drawing to the window, and you can zoom in to check details. Preview zoom affects only the view on screen.
 
 ## Development
 
-Run `node --test` with Node.js 24.
+Run `node --test` with Node.js 24. For browser tests, run `npm ci`, `npx playwright install --only-shell chromium`, and `npm run test:browser`.
 
 ## License
 

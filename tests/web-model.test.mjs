@@ -165,6 +165,32 @@ test('plain text, simple notation, and braced LaTeX have distinct label rules', 
   assert.equal(labelTex('C_1', 'simple'), String.raw`\(C_{1}\)`);
 });
 
+test('LaTeX export serializes supported math and literal text', () => {
+  const label = String.raw`V_{\mathrm{OUT}}^2+\frac{\alpha}{\sqrt{2}}+\text{a_b & 50%}`;
+  assert.equal(labelTex(label, 'latex'),
+    String.raw`\(V_{\mathrm{OUT}}^{2}+\frac{\alpha}{\sqrt{2}}+\text{a\_b \& 50\%}\)`);
+  assert.equal(labelTex(String.raw`\beta_\alpha`, 'latex', 'sans'), String.raw`\(\mathsf{\beta_{\alpha}}\)`);
+});
+
+test('LaTeX export rejects unknown commands and malformed math without changing the project', () => {
+  for (const [label, error] of [
+    [String.raw`\extraLabelMacro{V}`, /unsupported/],
+    [String.raw`V_{\mathrm{OUT}`, /Balance the braces/],
+    ['V}', /Balance the braces/],
+    [String.raw`\frac{1}`, /Use braces/],
+    ['V^^2', /Add a value/],
+    ['V_1_2', /one subscript/],
+    ['V % note', /supported math symbols/],
+    ['{'.repeat(33) + 'V' + '}'.repeat(33), /32 nested groups/],
+  ]) assert.throws(() => labelTex(label, 'latex'), error, label);
+
+  const figure = emptyFigure();
+  addDevice(figure, { ...newDevice(figure, 'supply', [0, 0]), text: String.raw`\extraLabelMacro{V}`, style: 'latex' });
+  const reopened = readFigure(JSON.stringify(figure));
+  assert.throws(() => exportTex(reopened), /Check the label.*choose Plain text/);
+  assert.deepEqual(reopened, figure);
+});
+
 test('copy and paste keep a selected device, wires, annotation, and manual junction together', () => {
   const original = emptyFigure();
   addDevice(original, newDevice(original, 'resistor', [0, 0]));

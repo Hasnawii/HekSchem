@@ -14,7 +14,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  tests:
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
+
   prepare:
+    needs: tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -23,11 +29,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - run: node --test
       - uses: actions/configure-pages@v6
       - name: Include the project license
         run: cp LICENSE web/LICENSE.txt

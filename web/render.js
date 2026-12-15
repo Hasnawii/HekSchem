@@ -1,6 +1,6 @@
 import { svg } from './dom.js';
 import { fontStack, schematicFonts } from './fonts.js?v=7';
-import { previewRuns } from './format.js?v=8';
+import { previewRuns } from './format.js?v=9';
 import { arrowShapes, deviceLabel, junctionPoints, noteLabel, refKey, transform } from './model.js?v=8';
 import { railLabel, railSymbolShapes, supplyRails } from './rails.js?v=8';
 import { symbols } from './symbols.js?v=8';

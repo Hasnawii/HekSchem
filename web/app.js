@@ -1,14 +1,14 @@
 import { html, svg } from './dom.js';
-import { exportFigure } from './export.js?v=8';
+import { exportFigure } from './export.js?v=9';
 import { fontStack, schematicFonts } from './fonts.js?v=7';
-import { renderInspector } from './inspector.js?v=8';
+import { renderInspector } from './inspector.js?v=9';
 import {
   add, addDevice, addWire, arrowShapes, connectionAt, copySelection, deleteSelection, deviceLabel, elbow, emptyFigure,
   equal, maxProjectBytes, minimumGridStep, moveGroup, newDevice, noteLabel, parseProjectJson, pasteSelection, readFigure,
   refKey, replaceDevice, snapConnection, snapToGrid, toggleJunction, transform, validateFigure,
 } from './model.js?v=8';
 import { supplyRails } from './rails.js?v=8';
-import { circle, drawLabel, drawPath, drawRailLabel, drawingBounds, renderFigure, symbolDrawing, symbolThumbnail } from './render.js?v=8';
+import { circle, drawLabel, drawPath, drawRailLabel, drawingBounds, renderFigure, symbolDrawing, symbolThumbnail } from './render.js?v=9';
 import { symbols, symbolGroups } from './symbols.js?v=8';
 
 const $ = selector => document.querySelector(selector);
@@ -35,6 +35,7 @@ const state = {
 };
 let statusTimer;
 let overlayFrame;
+let spaceHeld = false;
 
 const objectKey = ref => `${ref.kind === 'device-label' ? 'device' : ref.kind}:${ref.index}`;
 function buildLibrary() {
@@ -187,6 +188,7 @@ function undo(forward = false) {
 
 function setMode(mode, symbol = null) {
   cancelKeyboardMove();
+  releasePanKey();
   if (state.preview && mode !== 'select') togglePreview();
   state.mode = mode;
   state.symbol = symbol;
@@ -199,6 +201,7 @@ function setMode(mode, symbol = null) {
 
 function togglePreview() {
   cancelKeyboardMove();
+  releasePanKey();
   if (state.preview) {
     state.preview = false;
     [state.zoom, state.origin] = state.editView;
@@ -396,7 +399,7 @@ function drawOverlay() {
 }
 
 stage.addEventListener('pointerdown', event => {
-  if (event.button > 1) return;
+  if (event.button > 1 || event.isPrimary === false) return;
   event.preventDefault();
   stage.focus({ preventScroll: true });
   const point = screenPoint(event);
@@ -405,7 +408,7 @@ stage.addEventListener('pointerdown', event => {
     if (event.button === 0) placeKeyboardMove(point);
     return;
   }
-  if (event.button === 1) {
+  if (event.button === 1 || (spaceHeld && state.mode === 'select')) {
     state.gesture = { type: 'pan', start: point, origin: state.origin };
     stage.classList.add('panning');
   } else if (state.preview) return;
@@ -458,12 +461,14 @@ stage.addEventListener('pointerup', event => {
 
 stage.addEventListener('pointercancel', () => {
   cancelKeyboardMove();
+  releasePanKey();
   state.gesture = null;
   stage.classList.remove('panning');
   scheduleOverlay();
 });
 stage.addEventListener('pointerleave', () => { if (!state.gesture) { state.pointer = null; scheduleOverlay(); } });
 stage.addEventListener('dblclick', () => {
+  if (spaceHeld) return;
   if (state.mode === 'wire') finishWire();
   else { const field = $('#selection-details [name="label"]'); field?.focus(); field?.select(); }
 });
@@ -523,6 +528,14 @@ async function exportFile(kind) {
   }
 }
 
+function reportExportError(kind, error) {
+  const message = error.message || 'Export failed.';
+  if (kind === 'tex') {
+    $('#tex-export-message').textContent = message;
+    $('#tex-export-dialog').showModal();
+  } else showStatus(message);
+}
+
 function canReplaceProject() {
   return JSON.stringify(state.figure) === state.saved || window.confirm('Discard your unsaved changes?');
 }
@@ -556,8 +569,10 @@ $('#file-input').addEventListener('change', async event => {
 });
 
 for (const button of document.querySelectorAll('button[data-mode]')) button.addEventListener('click', () => setMode(button.dataset.mode));
-for (const button of document.querySelectorAll('[data-export]')) button.addEventListener('click', () =>
-  exportFile(button.dataset.export).catch(error => showStatus(error.message || 'Export failed.')));
+for (const button of document.querySelectorAll('[data-export]')) button.addEventListener('click', () => {
+  const kind = button.dataset.export;
+  exportFile(kind).catch(error => reportExportError(kind, error));
+});
 $('#symbol-search').addEventListener('input', buildLibrary);
 $('#new-file').addEventListener('click', () => { if (canReplaceProject()) changeProject(emptyFigure(), ''); });
 $('#open-file').addEventListener('click', () => $('#file-input').click());
@@ -600,6 +615,11 @@ $('#theme').addEventListener('click', () => {
 
 function editingText(target) {
   return target.closest?.('input, textarea, select, [contenteditable]');
+}
+
+function releasePanKey() {
+  spaceHeld = false;
+  stage.classList.remove('pan-ready');
 }
 
 for (const eventName of ['copy', 'cut']) {
@@ -656,6 +676,7 @@ document.addEventListener('keydown', event => {
     }
     if (state.mode === 'select') state.selection = [];
     state.gesture = null;
+    stage.classList.remove('panning');
     setMode('select');
   } else if (!control && key === 'm') {
     startKeyboardMove();
@@ -677,8 +698,17 @@ document.addEventListener('keydown', event => {
   } else if (key === 'enter' && state.mode === 'wire' && state.route.length && event.target === stage) {
     event.preventDefault();
     finishWire();
-  } else if (key === ' ' && state.mode === 'wire' && event.target === stage) {
-    event.preventDefault(); state.horizontal = !state.horizontal; scheduleOverlay();
+  } else if (!control && !event.altKey && key === ' ') {
+    if (state.mode === 'wire' && event.target === stage) {
+      event.preventDefault();
+      if (!event.repeat) state.horizontal = !state.horizontal;
+      scheduleOverlay();
+    } else if (state.mode === 'select' && (!state.gesture || spaceHeld) &&
+        (event.target === stage || event.target === document.body)) {
+      event.preventDefault();
+      spaceHeld = true;
+      stage.classList.add('pan-ready');
+    }
   } else if (!control && key === 'l') setMode('label');
   else if (!control && key === 'r') manipulate(false);
   else if (!control && key === 'f') event.shiftKey ? manipulate(true) : fit();
@@ -687,9 +717,15 @@ document.addEventListener('keydown', event => {
     const point = wirePoint(state.pointer);
     if (connectionAt(state.figure, point)) { remember(); toggleJunction(state.figure, point); state.selection = []; refresh(); }
   } else if (!control && key === 'q') { $('#selection-details [name="label"]')?.focus(); }
-  else if (key === 'delete') removeSelection();
+  else if (!control && !event.altKey && (key === 'delete' || key === 'backspace')) {
+    event.preventDefault();
+    removeSelection();
+  }
 });
 
+window.addEventListener('keyup', event => { if (event.key === ' ') releasePanKey(); });
+window.addEventListener('blur', releasePanKey);
+stage.addEventListener('blur', releasePanKey);
 window.addEventListener('resize', () => { if (state.preview) fit(); });
 window.addEventListener('beforeunload', event => {
   if (JSON.stringify(state.figure) !== state.saved) {

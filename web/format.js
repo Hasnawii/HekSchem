@@ -40,6 +40,101 @@ function splitScripts(text, pattern) {
 }
 
 const simpleScripts = /([_^])(?:\{([^{}]+)\}|([\p{L}\p{N}]+))/gu;
+const mathAtoms = new Set([...Object.keys(mathSymbols), 'varepsilon', 'varphi', 'vartheta', 'partial', 'nabla', 'infty',
+  'le', 'leq', 'ge', 'geq', 'ne', 'neq', 'approx', 'propto', 'div', 'prime', 'sum', 'int', 'log', 'ln', 'sin', 'cos', 'tan']);
+const mathGroups = new Map([
+  ['frac', 2], ['dfrac', 2], ['tfrac', 2], ['sqrt', 1], ['mathrm', 1], ['mathit', 1], ['mathbf', 1], ['mathsf', 1],
+  ['mathtt', 1], ['mathcal', 1], ['mathbb', 1], ['overline', 1], ['hat', 1], ['bar', 1], ['vec', 1],
+]);
+const mathEscapes = new Set([' ', ',', ';', ':', '!', '{', '}', '%', '$', '#', '_', '&']);
+const mathLiteral = /^[A-Za-z0-9+\-*/=<>.,:;!?()\[\]|]$/;
+const microCommand = new RegExp(`^mu${units}$`);
+const whitespace = token => /^\s+$/.test(token ?? '');
+
+function latexMath(text, alphabet) {
+  // Rebuild the fragment from a restricted math grammar before adding it to a TikZ node.
+  const tokens = text.match(/\\(?:[A-Za-z]+|[^\r\n])|\s+|./gu) ?? [];
+  let next = 0;
+  let depth = 0;
+
+  function skipSpaces() {
+    while (whitespace(tokens[next])) next++;
+  }
+
+  function group(read = expression) {
+    skipSpaces();
+    if (tokens[next++] !== '{') throw new Error('Use braces around the argument of a LaTeX command.');
+    if (++depth > 32) throw new Error('LaTeX labels support up to 32 nested groups.');
+    const contents = read();
+    if (tokens[next++] !== '}') throw new Error('Balance the braces in the LaTeX label.');
+    depth--;
+    return `{${contents}}`;
+  }
+
+  function textArgument() {
+    let result = '';
+    while (next < tokens.length && tokens[next] !== '}') {
+      const token = tokens[next++];
+      if (whitespace(token)) result += ' ';
+      else if (token.startsWith('\\') && mathEscapes.has(token.slice(1))) result += token;
+      else if (/^[\p{L}\p{N}\p{P}\p{S}]$/u.test(token) && token !== '\\' && token !== '{') {
+        result += escapeText[token] ?? token;
+      } else throw new Error('Use literal text inside \\text{…}.');
+    }
+    return result;
+  }
+
+  function atom() {
+    const token = tokens[next];
+    if (token === '{') return group();
+    if (token === undefined || token === '}' || token === '_' || token === '^') {
+      throw new Error('Add a value after the subscript or superscript marker.');
+    }
+    next++;
+    if (mathLiteral.test(token)) return token;
+    if (token === 'µ') return micro();
+    if (Object.hasOwn(greek, token)) return greek[token];
+    if (!token.startsWith('\\') || token.length === 1) {
+      throw new Error('Use supported math symbols or put literal text in \\text{…}.');
+    }
+    const name = token.slice(1);
+    const compactUnit = microCommand.exec(name);
+    if (compactUnit) return micro(compactUnit[1], alphabet);
+    if (mathAtoms.has(name) || mathEscapes.has(name)) return token;
+    if (name === 'text') return token + group(textArgument);
+    const args = mathGroups.get(name);
+    if (!args) throw new Error(`The LaTeX command ${token.slice(0, 32)} is unsupported.`);
+    let result = token;
+    for (let i = 0; i < args; i++) result += group();
+    return result;
+  }
+
+  function expression() {
+    const scripts = new Set();
+    let result = '';
+    while (next < tokens.length && tokens[next] !== '}') {
+      const token = tokens[next];
+      if (whitespace(token)) {
+        next++;
+        result += ' ';
+      } else if (token === '_' || token === '^') {
+        if (scripts.has(token)) throw new Error('Use one subscript and one superscript per math symbol.');
+        scripts.add(token);
+        next++;
+        skipSpaces();
+        result += token + (tokens[next] === '{' ? group() : `{${atom()}}`);
+      } else {
+        scripts.clear();
+        result += atom();
+      }
+    }
+    return result;
+  }
+
+  const result = expression();
+  if (next !== tokens.length) throw new Error('Balance the braces in the LaTeX label.');
+  return result;
+}
 
 export function previewRuns(text, style) {
   if (style === 'plain') return text ? [[text, 0]] : [];
@@ -56,7 +151,7 @@ export function labelTex(text, style, font) {
   const { mathAlphabet } = schematicFonts[fontKey(font)];
   const upright = mathAlphabet || 'mathrm';
   const math = source => `\\(${mathAlphabet ? `\\${mathAlphabet}{${source}}` : source}\\)`;
-  if (style === 'latex') return math(normalizeLatex(text, upright));
+  if (style === 'latex') return math(latexMath(text, upright));
   const seen = new Set();
   const parts = splitScripts(normalizeSimple(text).replace(/\s*=\s*/g, '='), simpleScripts).map(([value, shift]) => {
     const tokens = value.match(/[µμ](?:[A-Za-z]+|Ω)?|[A-Za-z]+|\s+|./g) ?? [];
@@ -83,10 +178,19 @@ export function exportTex(figure) {
   const path = ({ points, fill }) => `  \\${fill ? 'fill' : 'draw'} ${points.map(coord).join(' -- ')}${fill ? ' -- cycle' : ''};`;
   const anchors = { s: 'south', se: 'south east', sw: 'south west', e: 'east', w: 'west', n: 'north', center: 'center' };
   const { texFamily, texPackages = [] } = schematicFonts[fontKey(figure.font)];
-  const label = ({ at, anchor }, items) => `  \\node[anchor=${anchors[anchor]},inner sep=0pt] at ${coord(at)} ` +
-    `{${items.map(item => labelTex(item.text, item.style, figure.font)).join(' / ')}};`;
+  const label = ({ at, anchor }, items) => {
+    const parts = items.map(({ text, style }) => {
+      try {
+        return labelTex(text, style, figure.font);
+      } catch (error) {
+        const excerpt = text.length > 40 ? `${text.slice(0, 40)}…` : text;
+        throw new Error(`Check the label “${excerpt}”. ${error.message} Edit it or choose Plain text.`);
+      }
+    });
+    return `  \\node[anchor=${anchors[anchor]},inner sep=0pt] at ${coord(at)} {${parts.join(' / ')}};`;
+  };
   const lines = [String.raw`\documentclass[10pt,border=2pt]{standalone}`, String.raw`\usepackage{circuitikz}`,
-    ...texPackages.map(name => `\\usepackage{${name}}`),
+    String.raw`\usepackage{amsmath,amssymb}`, ...texPackages.map(name => `\\usepackage{${name}}`),
     String.raw`\begin{document}`, String.raw`\begin{circuitikz}[x=2.5mm,y=2.5mm,line width=0.55pt,line cap=round,line join=round]`,
     (texFamily ? '\\' + texFamily : '') + String.raw`\fontsize{9}{11}\selectfont`, '  % Explicit wire segments'];
   const preambleLength = lines.length;
