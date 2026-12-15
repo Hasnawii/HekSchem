@@ -1,4 +1,4 @@
-name: Test HekSchem
+name: Test SchemHek
 
 on:
   push:

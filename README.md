@@ -1,10 +1,10 @@
-# HekSchem
+# SchemHek
 
-HekSchem is a browser-based circuit schematic editor for documentation. It starts with a blank canvas. Project files stay on your device, and the browser generates all figure exports.
+SchemHek is a browser-based circuit schematic editor for documentation. It starts with a blank canvas. Project files stay on your device, and the browser generates all figure exports.
 
 ## Open the editor
 
-Anyone can open the editor in a modern browser. It works without an installation, a GitHub account, or a copy of this repository. [Launch HekSchem](https://hasnawii.github.io/HekSchem/)
+Anyone can open the editor in a modern browser. It works without an installation, a GitHub account, or a copy of this repository. [Launch SchemHek](https://hasnawii.github.io/HekSchem/)
 
 ## Draw and save
 
@@ -49,7 +49,7 @@ node --test
 
 ### Publishing updates
 
-When a push to `main` changes `web/` or the publishing workflow, **Publish HekSchem** runs the tests and publishes the site to GitHub Pages if they pass. Changes to this README appear on GitHub as soon as they are pushed. To republish manually, run **Publish HekSchem** from the **Actions** tab. [Publishing workflow](.github/workflows/pages.yml)
+When a push to `main` changes `web/` or the publishing workflow, **Publish SchemHek** runs the tests and publishes the site to GitHub Pages if they pass. Changes to this README appear on GitHub as soon as they are pushed. To republish manually, run **Publish SchemHek** from the **Actions** tab. [Publishing workflow](.github/workflows/pages.yml)
 
 ### Third-party licenses
 

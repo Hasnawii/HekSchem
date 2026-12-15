@@ -1,4 +1,4 @@
-name: Publish HekSchem
+name: Publish SchemHek
 
 on:
   push:

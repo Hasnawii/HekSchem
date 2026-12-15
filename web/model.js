@@ -238,7 +238,7 @@ function validatePoint(value) {
 
 export function readFigure(raw) {
   const data = JSON.parse(raw);
-  if (!data || ![1, 2].includes(data.version)) throw new Error('Unsupported HekSchem project format.');
+  if (!data || ![1, 2].includes(data.version)) throw new Error('Unsupported SchemHek project format.');
   if (![data.devices, data.wires, data.notes, data.junctions].every(Array.isArray)) {
     throw new Error('The project must contain lists of devices, wires, labels, and junctions.');
   }

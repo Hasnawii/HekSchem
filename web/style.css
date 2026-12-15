@@ -64,7 +64,7 @@ svg { display: inline-block; }
 .button .caret { width: 12px; height: 12px; }
 .titlebar { display: flex; align-items: center; min-height: 33px; flex: none; gap: 8px; padding: 0 10px;
   border-bottom: 1px solid var(--border); background: var(--surface); }
-.editor-name { font-weight: 650; white-space: nowrap; }
+.editor-name { font-size: 15px; font-weight: 600; white-space: nowrap; }
 #status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #dirty { font-size: 9px; color: var(--accent); }
 .toolbar { display: flex; align-items: center; flex: none; gap: 8px; padding: 0 8px; border-bottom: 1px solid var(--border); }

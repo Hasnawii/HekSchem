@@ -18,6 +18,7 @@ const saveDialog = $('#save-dialog');
 const projectName = $('#project-name');
 const fontPicker = $('#schematic-font');
 const untitledName = 'Untitled schematic';
+// Keep selections copied in older releases readable after the rename.
 const clipboardType = 'hekschem-selection';
 const maximumZoom = 95;
 const state = {
@@ -495,7 +496,7 @@ function saveProject(event) {
 
 async function exportFile(kind) {
   $('#export-menu').open = false;
-  const filename = `${fileStem(state.name || untitledName) || 'hekschem'}.${kind}`;
+  const filename = `${fileStem(state.name || untitledName) || 'schemhek'}.${kind}`;
   if (kind === 'pdf') showStatus('Preparing PDF…');
   const file = await exportFigure(state.figure, kind, filename);
   if (file) {
