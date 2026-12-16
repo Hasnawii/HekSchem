@@ -1,9 +1,12 @@
 {
   "name": "schemhek",
   "private": true,
+  "type": "module",
   "scripts": {
+    "build": "node scripts/build-site.mjs",
     "test": "node --test",
-    "test:browser": "node --test tests/browser/editor.mjs"
+    "test:browser": "node --test tests/browser/editor.mjs",
+    "test:tex": "node tests/tex/compile.mjs"
   },
   "devDependencies": {
     "playwright": "1.66.0"

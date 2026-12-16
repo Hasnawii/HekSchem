@@ -3,32 +3,33 @@ import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { exportTex } from '../../web/format.js';
+import { schematicFonts } from '../../web/fonts.js';
 import { addDevice, addWire, emptyFigure, newDevice } from '../../web/model.js';
+import { exportTex } from '../../web/tex.js';
 
 const directory = await mkdtemp(join(tmpdir(), 'schemhek-tex-'));
 const useTectonic = process.argv.includes('--tectonic');
 const note = (at, text, style) => ({ at, text, style, arrow: false, rotation: 0, flipped: false });
 
+function sampleFigure(font) {
+  const figure = emptyFigure(font);
+  addDevice(figure, newDevice(figure, 'resistor', [0, 0]));
+  addDevice(figure, newDevice(figure, 'capacitor', [6, 0]));
+  addWire(figure, [[2, 0], [4, 0]]);
+  figure.notes.push(note([3, 2], 'I_BIAS = 100 uA', 'simple'));
+  figure.notes.push(note([3, 5], String.raw`\frac{I}{2}\leq\sqrt{V}+\hat{v}+\mathbb{R}`, 'latex'));
+  figure.notes.push(note([3, 8], String.raw`V_{\mathrm{OUT}}^2+\text{gain 50%}`, 'latex'));
+
+  addDevice(figure, { ...newDevice(figure, 'supply', [0, -4]), text: 'V_DD' });
+  addDevice(figure, { ...newDevice(figure, 'supply', [6, -4]), text: 'V_BIAS', style: 'plain' });
+  addWire(figure, [[0, -4.75], [6, -4.75]]);
+  return figure;
+}
+
 try {
-  const math = emptyFigure();
-  math.notes.push(note([0, 0], String.raw`\frac{I}{2}\leq\sqrt{V}+\hat{v}+\mathbb{R}`, 'latex'));
-  math.notes.push(note([0, 3], String.raw`V_{\mathrm{OUT}}^2+\text{gain 50%}`, 'latex'));
-
-  const circuit = emptyFigure('sans');
-  addDevice(circuit, newDevice(circuit, 'resistor', [0, 0]));
-  addDevice(circuit, newDevice(circuit, 'capacitor', [6, 0]));
-  addWire(circuit, [[2, 0], [4, 0]]);
-  circuit.notes.push(note([3, 2], 'I_BIAS = 100 uA', 'simple'));
-
-  const rail = emptyFigure('liberation-sans');
-  addDevice(rail, { ...newDevice(rail, 'supply', [0, 0]), text: 'V_DD' });
-  addDevice(rail, { ...newDevice(rail, 'supply', [6, 0]), text: 'V_BIAS', style: 'plain' });
-  addWire(rail, [[0, -.75], [6, -.75]]);
-
-  for (const [name, figure] of [['math', math], ['circuit', circuit], ['supply-rail', rail]]) {
+  for (const name of Object.keys(schematicFonts)) {
     const source = `${name}.tex`;
-    await writeFile(join(directory, source), exportTex(figure));
+    await writeFile(join(directory, source), exportTex(sampleFigure(name)));
     const args = useTectonic ? ['--untrusted', '--keep-logs', source]
       : ['-no-shell-escape', '-halt-on-error', '-interaction=nonstopmode', source];
     const compilation = spawnSync(useTectonic ? 'tectonic' : 'pdflatex', args, {

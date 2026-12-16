@@ -1,43 +1,61 @@
-name: Publish SchemHek
+name: Test and publish SchemHek
 
 on:
   push:
     branches: [main]
-    paths:
-      - 'web/**'
-      - '.github/workflows/pages.yml'
-      - 'LICENSE'
+  pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
-  group: pages
+  group: schemhek-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  tests:
-    uses: ./.github/workflows/test.yml
-    permissions:
-      contents: read
-
-  prepare:
-    needs: tests
+  editor:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: read
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/configure-pages@v6
-      - name: Include the project license
-        run: cp LICENSE web/LICENSE.txt
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/setup-node@v7
         with:
-          path: web
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm test
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run build
+      - run: npm run test:browser
+        env:
+          SCHEMHEK_SITE: dist
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: dist
+
+  tex:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install TeX Live including New TX
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            texlive-latex-extra texlive-pictures texlive-fonts-recommended texlive-fonts-extra
+      - run: npm run test:tex
 
   deploy:
-    needs: prepare
+    if: github.ref == 'refs/heads/main'
+    needs: [editor, tex]
     runs-on: ubuntu-latest
     permissions:
       pages: write

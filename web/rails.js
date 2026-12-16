@@ -1,5 +1,5 @@
-import { add } from './model.js?v=8';
-import { supplyCapHalfWidth, supplyHead, symbols } from './symbols.js?v=8';
+import { add } from './model.js';
+import { supplyCapHalfWidth, supplyHead, symbols } from './symbols.js';
 
 export function supplyRails(figure) {
   const rows = new Map();

@@ -1,9 +1,9 @@
 import { html, svg } from './dom.js';
-import { fontStack, schematicFonts } from './fonts.js?v=7';
-import { parseLatex, previewRuns } from './format.js?v=10';
-import { equal, isGridCoordinate, maxLabelLength, minimumGridStep } from './model.js?v=8';
-import { drawMathLabel, drawingBounds } from './render.js?v=10';
-import { symbols } from './symbols.js?v=8';
+import { fontStack, schematicFonts } from './fonts.js';
+import { parseLatex, previewRuns } from './format.js';
+import { equal, isGridCoordinate, maxLabelLength, minimumGridStep } from './model.js';
+import { drawMathLabel, drawingBounds } from './render.js';
+import { symbols } from './symbols.js';
 
 const labelFormats = {
   simple: { name: 'Simple', hint: 'Use V_OUT for a subscript, V^2 for a superscript, or 100 uA for microamps.' },

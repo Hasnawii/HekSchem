@@ -1,15 +1,15 @@
 import { html, svg } from './dom.js';
-import { exportFigure } from './export.js?v=10';
-import { fontStack, schematicFonts } from './fonts.js?v=7';
-import { renderInspector } from './inspector.js?v=10';
+import { fontStack, schematicFonts } from './fonts.js';
+import { renderInspector } from './inspector.js';
 import {
   add, addDevice, addWire, arrowShapes, connectionAt, copySelection, deleteSelection, deviceLabel, elbow, emptyFigure,
-  equal, maxProjectBytes, minimumGridStep, moveGroup, newDevice, noteLabel, parseProjectJson, pasteSelection, readFigure,
+  equal, minimumGridStep, moveGroup, newDevice, noteLabel, parseProjectJson, pasteSelection,
   refKey, replaceDevice, snapConnection, snapToGrid, toggleJunction, transform, validateFigure,
-} from './model.js?v=8';
-import { supplyRails } from './rails.js?v=8';
-import { circle, drawLabel, drawPath, drawRailLabel, drawingBounds, renderFigure, symbolDrawing, symbolThumbnail } from './render.js?v=10';
-import { symbols, symbolGroups } from './symbols.js?v=8';
+} from './model.js';
+import { bindProjectFiles } from './project-files.js';
+import { supplyRails } from './rails.js';
+import { circle, drawLabel, drawPath, drawRailLabel, drawingBounds, renderFigure, symbolDrawing, symbolThumbnail } from './render.js';
+import { symbols, symbolGroups } from './symbols.js';
 
 const $ = selector => document.querySelector(selector);
 const stage = $('#canvas');
@@ -23,11 +23,8 @@ const copyButton = $('#copy-selection');
 const pasteButton = $('#paste-selection');
 const compactLayout = window.matchMedia('(max-width: 1024px)');
 const phoneLayout = window.matchMedia('(max-width: 660px)');
-const saveDialog = $('#save-dialog');
-const projectName = $('#project-name');
 const fontPicker = $('#schematic-font');
 const gridStepOutput = $('#grid-step');
-const untitledName = 'Untitled schematic';
 // Keep selections copied in older releases readable after the rename.
 const clipboardType = 'hekschem-selection';
 const maximumZoom = 95;
@@ -36,7 +33,7 @@ const moveSteps = new Map([
   ['arrowleft', [-1, 0]], ['arrowright', [1, 0]], ['arrowup', [0, -1]], ['arrowdown', [0, 1]],
 ]);
 const state = {
-  figure: emptyFigure(), saved: JSON.stringify(emptyFigure()), name: '',
+  figure: emptyFigure(),
   mode: 'select', symbol: null, rotation: 0, flipped: false, selection: [], route: [], horizontal: true,
   past: [], future: [], zoom: 25, gridStep: 1, origin: [0, 0], pointer: null, gesture: null, preview: false, editView: null,
 };
@@ -132,10 +129,6 @@ function fit() {
   updateView();
 }
 
-function updateDirtyIndicator() {
-  $('#dirty').hidden = JSON.stringify(state.figure) === state.saved;
-}
-
 function updateFont() {
   const family = fontStack(schematicFonts[state.figure.font]);
   art.setAttribute('font-family', family);
@@ -147,7 +140,7 @@ function updateFont() {
 function updateHistoryControls() {
   $('#undo').disabled = !state.past.length;
   $('#redo').disabled = !state.future.length;
-  updateDirtyIndicator();
+  files.updateDirtyIndicator();
 }
 
 function updateClipboardControls() {
@@ -598,76 +591,8 @@ stage.addEventListener('dblclick', () => {
 });
 stage.addEventListener('wheel', event => { event.preventDefault(); zoomAt(event.deltaY < 0 ? 1.13 : 1 / 1.13, screenPoint(event)); }, { passive: false });
 
-function fileStem(name) {
-  const cleaned = name.trim().replace(/(?:\.json)+$/i, '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').replace(/[. ]+$/, '');
-  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(cleaned) ? '_' + cleaned : cleaned;
-}
-
-function download(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const link = html('a');
-  link.href = url;
-  link.download = filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
-}
-
-function openSaveDialog() {
-  if (saveDialog.open) return;
-  projectName.setCustomValidity('');
-  projectName.value = state.name;
-  saveDialog.showModal();
-  projectName.select();
-}
-
-function saveProject(event) {
-  event.preventDefault();
-  const name = fileStem(projectName.value);
-  if (!name) {
-    projectName.setCustomValidity('Enter a file name.');
-    projectName.reportValidity();
-    return;
-  }
-  const filename = `${name}.json`;
-  download(new Blob([JSON.stringify(state.figure, null, 2) + '\n'], { type: 'application/json' }), filename);
-  state.name = name;
-  state.saved = JSON.stringify(state.figure);
-  saveDialog.close();
-  updateDirtyIndicator();
-  showStatus(`Downloaded ${filename}`);
-}
-
-async function exportFile(kind) {
-  $('#export-menu').open = false;
-  const filename = `${fileStem(state.name || untitledName) || 'schemhek'}.${kind}`;
-  if (kind === 'pdf') showStatus('Preparing PDF…');
-  const file = await exportFigure(state.figure, kind, filename);
-  if (file) {
-    download(file, filename);
-    showStatus(`Downloaded ${filename}`);
-  } else {
-    showStatus('Choose Save as PDF in the print dialog.');
-  }
-}
-
-function reportExportError(kind, error) {
-  const message = error.message || 'Export failed.';
-  if (kind === 'tex') {
-    $('#tex-export-message').textContent = message;
-    $('#tex-export-dialog').showModal();
-  } else showStatus(message);
-}
-
-function canReplaceProject() {
-  return JSON.stringify(state.figure) === state.saved || window.confirm('Discard your unsaved changes?');
-}
-
-function changeProject(figure, name) {
+function changeProject(figure) {
   state.figure = figure;
-  state.saved = JSON.stringify(figure);
-  state.name = name;
   state.past = [];
   state.future = [];
   state.preview = false;
@@ -676,34 +601,8 @@ function changeProject(figure, name) {
   fit();
 }
 
-$('#file-input').addEventListener('change', async event => {
-  const file = event.target.files[0];
-  event.target.value = '';
-  if (!file) return;
-  if (file.size > maxProjectBytes) {
-    showStatus('Project files must be 5 MiB or smaller.');
-    return;
-  }
-  try {
-    const figure = readFigure(await file.text());
-    if (canReplaceProject()) { changeProject(figure, file.name.replace(/\.json$/i, '')); showStatus(`Opened ${file.name}`); }
-  } catch (error) {
-    showStatus(error.message || 'Could not open the project.');
-  }
-});
-
 for (const button of document.querySelectorAll('button[data-mode]')) button.addEventListener('click', () => setMode(button.dataset.mode));
-for (const button of document.querySelectorAll('[data-export]')) button.addEventListener('click', () => {
-  const kind = button.dataset.export;
-  exportFile(kind).catch(error => reportExportError(kind, error));
-});
 $('#symbol-search').addEventListener('input', buildLibrary);
-$('#new-file').addEventListener('click', () => { if (canReplaceProject()) changeProject(emptyFigure(), ''); });
-$('#open-file').addEventListener('click', () => $('#file-input').click());
-$('#save-file').addEventListener('click', openSaveDialog);
-$('#save-project-form').addEventListener('submit', saveProject);
-$('#cancel-save').addEventListener('click', () => saveDialog.close());
-projectName.addEventListener('input', () => projectName.setCustomValidity(''));
 $('#undo').addEventListener('click', () => undo());
 $('#redo').addEventListener('click', () => undo(true));
 $('#delete-selection').addEventListener('click', removeSelection);
@@ -823,7 +722,7 @@ document.addEventListener('keydown', event => {
   const moveStep = moveSteps.get(key);
   if (control && key === 's') {
     event.preventDefault();
-    openSaveDialog();
+    files.openSaveDialog();
     return;
   }
   if (editingText(event.target)) return;
@@ -889,12 +788,8 @@ window.addEventListener('keyup', event => { if (event.key === ' ') releasePanKey
 window.addEventListener('blur', releasePanKey);
 stage.addEventListener('blur', releasePanKey);
 window.addEventListener('resize', () => { if (state.preview) fit(); });
-window.addEventListener('beforeunload', event => {
-  if (JSON.stringify(state.figure) !== state.saved) {
-    event.preventDefault();
-    event.returnValue = '';
-  }
-});
+
+const files = bindProjectFiles({ getFigure: () => state.figure, changeProject, showStatus });
 setLibraryOpen(!phoneLayout.matches);
 buildLibrary();
 refresh();

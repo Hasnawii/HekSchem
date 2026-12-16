@@ -1,10 +1,10 @@
 import { svg } from './dom.js';
-import { fontStack, schematicFonts } from './fonts.js?v=7';
-import { parseLatex, previewRuns } from './format.js?v=10';
-import { layoutMath } from './math-layout.js?v=1';
-import { arrowShapes, deviceLabel, junctionPoints, noteLabel, refKey, transform } from './model.js?v=8';
-import { railLabel, railSymbolShapes, supplyRails } from './rails.js?v=8';
-import { symbols } from './symbols.js?v=8';
+import { fontStack, schematicFonts } from './fonts.js';
+import { parseLatex, previewRuns } from './format.js';
+import { layoutMath } from './math-layout.js';
+import { arrowShapes, deviceLabel, junctionPoints, noteLabel, refKey, transform } from './model.js';
+import { railLabel, railSymbolShapes, supplyRails } from './rails.js';
+import { symbols } from './symbols.js';
 
 const normalStroke = .078;
 const selectedStroke = .13;

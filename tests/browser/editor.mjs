@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { emptyFigure, newDevice } from '../../web/model.js';
 
-const root = fileURLToPath(new URL('../../web/', import.meta.url));
+const site = process.env.SCHEMHEK_SITE === 'dist' ? '../../dist/' : '../../web/';
+const root = fileURLToPath(new URL(site, import.meta.url));
 const contentTypes = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.ttf': 'font/ttf',
@@ -127,6 +128,28 @@ test('draws, saves, reopens and exports a schematic in the browser', async () =>
   assert(exported.png.readUInt32BE(16) > 0 && exported.png.readUInt32BE(20) > 0);
   assert.match(exported.pdf.toString('latin1'), /^%PDF-[\s\S]*\/FontFile2\b/);
   assert.doesNotMatch(exported.pdf.toString('latin1'), /\/Subtype\s*\/Image\b/);
+  if (process.env.SCHEMHEK_SITE === 'dist') {
+    const assets = await page.evaluate(() => performance.getEntriesByType('resource')
+      .map(entry => new URL(entry.name))
+      .filter(url => /\.(js|css)$/.test(url.pathname))
+      .map(url => url.searchParams.get('v')));
+    assert.match(assets[0], /^[a-f0-9]{16}$/);
+    assert.equal(new Set(assets).size, 1, 'Every module and stylesheet should use the same build revision');
+  }
+});
+
+test('cancelling a new project keeps edits and undo restores the saved state', async () => {
+  const dirty = page.getByLabel('Unsaved changes');
+  await place('resistor', 0, 0);
+  assert(await dirty.isVisible());
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.getByRole('button', { name: 'New schematic' }).click();
+  assert.equal(await page.locator('#art [data-kind="device"]').count(), 1);
+  assert(await dirty.isVisible());
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  assert.equal(await dirty.isVisible(), false);
+  await page.keyboard.press('Control+s');
+  await page.getByRole('textbox', { name: 'File name' }).waitFor();
 });
 
 test('Space drags the view, switches wire elbows, and Backspace respects text editing', async () => {

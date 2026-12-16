@@ -1,5 +1,5 @@
-import { supplyCapHalfWidth, supplyHead, symbols } from './symbols.js?v=8';
-import { fontKey } from './fonts.js?v=7';
+import { supplyCapHalfWidth, supplyHead, symbols } from './symbols.js';
+import { fontKey } from './fonts.js';
 
 export const maxProjectBytes = 5 * 1024 * 1024;
 export const maxLabelLength = 4096;
