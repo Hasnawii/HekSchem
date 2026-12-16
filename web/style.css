@@ -83,6 +83,7 @@ svg { display: inline-block; }
   stroke-linejoin: round; stroke-linecap: round; flex: none;
 }
 .button .caret { width: 12px; height: 12px; }
+.editor-header { flex: none; }
 .titlebar { display: flex; align-items: center; min-height: 36px; flex: none; gap: 10px; padding: 0 10px;
   border-bottom: 1px solid var(--border); background: var(--surface); }
 .editor-name { display: block; flex: none; width: auto; height: 18px; }
@@ -209,9 +210,18 @@ dialog::backdrop { background: #0005; }
 #help-dialog .dialog-actions .button { min-height: 34px; padding-inline: 13px; }
 kbd { border: 1px solid var(--border); padding: 1px 3px; border-radius: 3px; }
 @media (max-width: 1024px), (pointer: coarse) {
-  .titlebar { min-height: 44px; }
-  .toolbar-tools { flex-wrap: wrap; overflow: visible; gap: 4px 7px; }
-  .toolbar-actions { position: absolute; top: 0; right: 8px; z-index: 4; height: 44px; }
+  .editor-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .titlebar { grid-area: 1 / 1; min-height: 44px; }
+  .toolbar { display: contents; }
+  .toolbar-tools {
+    grid-area: 2 / 1 / 3 / -1; flex-wrap: wrap; overflow: visible; gap: 4px 7px;
+    padding-inline: 11px; border-bottom: 1px solid var(--border);
+  }
+  .toolbar-actions {
+    grid-area: 1 / 2; z-index: 4; padding-right: 8px;
+    background: var(--surface); border-bottom: 1px solid var(--border);
+  }
+  #drafts { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 }
 @media (max-width: 1024px) {
   .workspace { grid-template-columns: 212px minmax(0, 1fr); }
@@ -230,8 +240,6 @@ kbd { border: 1px solid var(--border); padding: 1px 3px; border-radius: 3px; }
   .toolbar-tools :is(.button, .icon-button) { min-width: 44px; min-height: 44px; }
 }
 @media (max-width: 660px) {
-  .titlebar { padding-right: 120px; }
-  #drafts { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .toolbar-tools { gap: 3px; }
   .toolbar-tools .tool-group { display: contents; }
   .toolbar-tools .tool-label { display: none; }
