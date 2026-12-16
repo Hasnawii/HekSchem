@@ -19,6 +19,7 @@ function sampleFigure(font) {
   figure.notes.push(note([3, 2], 'I_BIAS = 100 uA', 'simple'));
   figure.notes.push(note([3, 5], String.raw`\frac{I}{2}\leq\sqrt{V}+\hat{v}+\mathbb{R}`, 'latex'));
   figure.notes.push(note([3, 8], String.raw`V_{\mathrm{OUT}}^2+\text{gain 50%}`, 'latex'));
+  figure.notes.push(note([3, 11], String.raw`\mathit{V}+\mathbf{B}+\mathsf{S}+\mathtt{T}+\mathcal{L}+\mathbb{R}`, 'latex'));
 
   addDevice(figure, { ...newDevice(figure, 'supply', [0, -4]), text: 'V_DD' });
   addDevice(figure, { ...newDevice(figure, 'supply', [6, -4]), text: 'V_BIAS', style: 'plain' });

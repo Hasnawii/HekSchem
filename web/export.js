@@ -1,5 +1,5 @@
 import { svg } from './dom.js';
-import { embeddedFontStyle, encodedFont, schematicFonts } from './fonts.js';
+import { drawingFonts, embeddedFontStyle, mathFonts, schematicFonts } from './fonts.js';
 import { exportTex } from './tex.js';
 import { drawingBounds, millimetresPerGridStep, renderFigure } from './render.js';
 
@@ -10,8 +10,7 @@ const svgBlob = image => new Blob([new XMLSerializer().serializeToString(image)]
 async function makeSvg(drawing, font) {
   const output = svg('svg', { 'aria-hidden': 'true' });
   output.append(drawing);
-  const data = drawing.querySelector('text') ? await encodedFont(font) : null;
-  if (data) await document.fonts.load(`16px "${font.family}"`);
+  const fonts = await drawingFonts(drawing, font);
 
   output.style.cssText = 'position:absolute;left:-10000px;width:1px;height:1px';
   document.body.append(output);
@@ -28,9 +27,9 @@ async function makeSvg(drawing, font) {
   output.setAttribute('width', `${box.width * millimetresPerGridStep}mm`);
   output.setAttribute('height', `${box.height * millimetresPerGridStep}mm`);
   output.prepend(svg('rect', { ...box, fill: 'white' }));
-  if (data) {
+  if (fonts.length) {
     const style = svg('style');
-    style.textContent = embeddedFontStyle(font, data);
+    style.textContent = fonts.map(({ font, data }) => embeddedFontStyle(font, data)).join('\n');
     output.prepend(style);
   }
   return { output, box };
@@ -61,11 +60,16 @@ async function makePng(output, { width, height }) {
 
 export async function exportFigure(figure, kind, filename) {
   if (kind === 'tex') return new Blob([exportTex(figure)], { type: 'text/plain' });
-  if (!['pdf', 'svg', 'png'].includes(kind)) throw new Error('Unknown export format.');
+  if (!['pdf', 'svg', 'svgz', 'png'].includes(kind)) throw new Error('Unknown export format.');
 
   const font = schematicFonts[figure.font];
-  if ([...figure.devices, ...figure.notes].some(item => item.style === 'latex' && item.text)) {
-    await document.fonts.load(`16px "${font.family}"`);
+  const math = [...figure.devices, ...figure.notes].filter(item => item.style === 'latex' && item.text);
+  if (math.length) {
+    const used = new Set([font]);
+    for (const [command, face] of Object.entries(mathFonts)) {
+      if (math.some(item => item.text.includes('\\' + command))) used.add(face);
+    }
+    await Promise.all([...used].map(face => document.fonts.load(`16px "${face.family}"`)));
   }
   const drawing = svg('g');
   renderFigure(drawing, figure, { print: true });
@@ -75,5 +79,9 @@ export async function exportFigure(figure, kind, filename) {
   }
 
   const { output, box } = await makeSvg(drawing, font);
-  return kind === 'svg' ? svgBlob(output) : makePng(output, box);
+  if (kind === 'png') return makePng(output, box);
+  const svgFile = svgBlob(output);
+  if (kind === 'svg') return svgFile;
+  const compressed = svgFile.stream().pipeThrough(new CompressionStream('gzip'));
+  return new Response(compressed, { headers: { 'Content-Type': 'application/gzip' } }).blob();
 }

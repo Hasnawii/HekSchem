@@ -16,6 +16,26 @@ export const schematicFonts = {
 export const fontKey = key => typeof key === 'string' && Object.hasOwn(schematicFonts, key) ? key : defaultFont;
 export const fontStack = font => `"${font.family}", ${font.fallback}`;
 
+export const mathFonts = {
+  mathsf: schematicFonts.sans,
+  mathtt: schematicFonts.mono,
+  mathcal: { family: 'SchemHek Script', file: 'SchemHekScript.ttf' },
+  mathbb: { family: 'SchemHek Double', file: 'SchemHekDouble.ttf' },
+};
+
+export function spanFont(span, base) {
+  const family = span.getAttribute('font-family');
+  return Object.values(mathFonts).find(font => font.family === family) ?? base;
+}
+
+export async function drawingFonts(drawing, base) {
+  const fonts = new Set([...drawing.querySelectorAll('tspan')].map(span => spanFont(span, base)));
+  return Promise.all([...fonts].map(async font => {
+    const [data] = await Promise.all([encodedFont(font), document.fonts.load(`16px "${font.family}"`)]);
+    return { font, data };
+  }));
+}
+
 export async function encodedFont(font) {
   const response = await fetch(new URL(`./vendor/${font.file}`, import.meta.url));
   if (!response.ok) throw new Error('Could not load the schematic font.');

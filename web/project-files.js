@@ -1,4 +1,5 @@
 import { html } from './dom.js';
+import { bindDrafts } from './drafts.js';
 import { exportFigure } from './export.js';
 import { emptyFigure, maxProjectBytes, readFigure } from './model.js';
 
@@ -25,19 +26,27 @@ export function bindProjectFiles({ getFigure, changeProject, showStatus }) {
   const projectName = $('#project-name');
   let projectTitle = '';
   let saved = JSON.stringify(getFigure());
+  const drafts = bindDrafts({
+    current: currentDraft,
+    restore: (figure, name) => replaceProject(figure, name, true),
+  });
 
-  function hasUnsavedChanges() {
-    return JSON.stringify(getFigure()) !== saved;
+  function currentDraft() {
+    const source = JSON.stringify(getFigure());
+    return { name: projectTitle, source: source === saved ? null : source };
   }
 
   function updateDirtyIndicator() {
-    $('#dirty').hidden = !hasUnsavedChanges();
+    const draft = currentDraft();
+    $('#dirty').hidden = !draft.source;
+    drafts.update(draft);
   }
 
-  function replaceProject(figure, name) {
-    if (hasUnsavedChanges() && !window.confirm('Discard your unsaved changes?')) return false;
+  function replaceProject(figure, name, recovered = false) {
+    if (currentDraft().source && !window.confirm('Discard your unsaved changes?')) return false;
+    drafts.clear();
     projectTitle = name;
-    saved = JSON.stringify(figure);
+    saved = recovered ? null : JSON.stringify(figure);
     changeProject(figure);
     return true;
   }
@@ -108,6 +117,7 @@ export function bindProjectFiles({ getFigure, changeProject, showStatus }) {
 
   for (const button of document.querySelectorAll('[data-export]')) {
     const kind = button.dataset.export;
+    if (kind === 'svgz') button.hidden = !window.CompressionStream;
     button.addEventListener('click', () => exportFile(kind).catch(error => reportExportError(kind, error)));
   }
   $('#new-file').addEventListener('click', () => replaceProject(emptyFigure(), ''));
@@ -117,7 +127,7 @@ export function bindProjectFiles({ getFigure, changeProject, showStatus }) {
   $('#cancel-save').addEventListener('click', () => saveDialog.close());
   projectName.addEventListener('input', () => projectName.setCustomValidity(''));
   window.addEventListener('beforeunload', event => {
-    if (hasUnsavedChanges()) {
+    if (currentDraft().source) {
       event.preventDefault();
       event.returnValue = '';
     }

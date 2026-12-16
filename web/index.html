@@ -41,6 +41,7 @@
 
   <header class="titlebar">
     <span class="editor-name">SchemHek</span>
+    <button class="button" id="drafts" aria-haspopup="dialog">Drafts</button>
   </header>
 
   <div class="toolbar">
@@ -85,6 +86,7 @@
         <div class="menu" aria-label="Export options">
           <button data-export="pdf">PDF vector figure</button>
           <button data-export="svg">SVG vector image</button>
+          <button data-export="svgz" hidden>Compressed SVG (.svgz)</button>
           <button data-export="png">PNG image</button>
           <button data-export="tex">CircuiTikZ source</button>
         </div>
@@ -130,6 +132,17 @@
       <div id="selection-details" class="selection-details"><p class="empty-selection">Select an object to see its properties.</p></div>
     </aside>
   </main>
+
+  <dialog id="draft-dialog" aria-labelledby="draft-title">
+    <form method="dialog" class="property-form">
+      <h2 id="draft-title">Local drafts</h2>
+      <label class="property-checkbox"><input type="checkbox" id="autosave">Autosave in this tab</label>
+      <p class="property-hint">Drafts stay in this browser. Saving a project or turning off autosave clears its draft.</p>
+      <p class="property-hint" id="draft-status" role="status"></p>
+      <ul id="draft-list"></ul>
+      <div class="dialog-actions"><button class="button">Done</button></div>
+    </form>
+  </dialog>
 
   <dialog id="save-dialog" aria-labelledby="save-title">
     <form id="save-project-form" class="property-form">

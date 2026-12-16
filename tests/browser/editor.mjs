@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { extname, relative, resolve } from 'node:path';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { chromium } from 'playwright';
 import { emptyFigure, newDevice } from '../../web/model.js';
 
@@ -39,14 +40,15 @@ after(async () => {
   await new Promise(resolve => server.close(resolve));
 });
 beforeEach(async () => {
-  page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  page = await context.newPage();
   page.setDefaultTimeout(5000);
   errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
 });
 afterEach(async () => {
-  await page?.close();
+  await page?.context().close();
   assert.deepEqual(errors, []);
 });
 
@@ -119,11 +121,13 @@ test('draws, saves, reopens and exports a schematic in the browser', async () =>
   assert.deepEqual(await page.locator('#art text').allTextContents(), ['R1', 'C1', 'IBIAS = 100 µA']);
 
   const exported = {};
-  for (const format of ['tex', 'svg', 'png', 'pdf']) {
+  for (const format of ['tex', 'svg', 'svgz', 'png', 'pdf']) {
     exported[format] = await readFile(await downloadFrom(await exportControl(format), `Browser test.${format}`));
   }
   assert.match(exported.tex.toString(), /\\begin\{circuitikz\}[\s\S]*\\mu\\mathrm\{A\}/);
   assert.match(exported.svg.toString(), /data:font\/ttf[\s\S]*<polyline[\s\S]*µA/);
+  assert.deepEqual(gunzipSync(exported.svgz), exported.svg);
+  assert(exported.svgz.length < exported.svg.length);
   assert.equal(exported.png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   assert(exported.png.readUInt32BE(16) > 0 && exported.png.readUInt32BE(20) > 0);
   assert.match(exported.pdf.toString('latin1'), /^%PDF-[\s\S]*\/FontFile2\b/);
@@ -499,4 +503,122 @@ test('CircuiTikZ flags an unsupported imported label and accepts the edited proj
   assert(!tex.includes(unsupported));
   assert(tex.includes(String.raw`\textbackslash{}extraLabelMacro\{V\}`));
   assert(tex.includes(String.raw`\(V_{\mathrm{OUT}}+\frac{\alpha}{2}\)`));
+});
+
+test('autosave is opt-in, recovers after a reload and clears the draft on manual save', async () => {
+  await place('resistor', 0, 0);
+  assert.equal(await page.evaluate(() => localStorage.length), 0);
+  const drafts = page.locator('#drafts');
+  await drafts.click();
+  const toggle = page.getByRole('checkbox', { name: 'Autosave in this tab' });
+  assert.equal(await toggle.isChecked(), false);
+  await toggle.check();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await place('capacitor', 5, 0);
+  page.once('dialog', dialog => dialog.accept());
+  await page.reload();
+  await drafts.click();
+  await page.getByRole('button', { name: 'Restore' }).click();
+  assert.deepEqual(await page.locator('#art text').allTextContents(), ['R1', 'C1']);
+  assert(await page.getByLabel('Unsaved changes').isVisible());
+  await page.keyboard.press('Control+s');
+  await page.getByRole('textbox', { name: 'File name' }).fill('Recovered');
+  await downloadFrom(page.getByRole('button', { name: 'Save', exact: true }), 'Recovered.json');
+  assert.equal(await page.evaluate(() => localStorage.length), 0);
+  assert.equal(await page.getByLabel('Unsaved changes').isVisible(), false);
+});
+
+test('tabs have independent drafts and turning autosave off clears only the current tab', async () => {
+  await place('resistor', 0, 0);
+  await page.locator('#drafts').click();
+  await page.locator('#autosave').check();
+  await page.getByRole('button', { name: 'Done' }).click();
+  const other = await page.context().newPage();
+  try {
+    await other.goto(page.url());
+    await other.locator('#drafts').click();
+    await other.getByRole('button', { name: 'Restore' }).click();
+    await other.locator('#art [data-kind="device"]').click();
+    await other.locator('[name="label"]').fill('R_42');
+    await other.getByRole('button', { name: 'Apply changes' }).click();
+    await other.waitForFunction(() => Object.values(localStorage).some(raw => raw.includes('R_42')));
+    await page.locator('[name="label"]').fill('R_17');
+    await page.getByRole('button', { name: 'Apply changes' }).click();
+    await page.waitForFunction(() => localStorage.length === 2);
+    await page.locator('#drafts').click();
+    await page.locator('#autosave').uncheck();
+    const remaining = await page.evaluate(() => Object.values(localStorage));
+    assert.equal(remaining.length, 1);
+    assert(remaining[0].includes('R_42'));
+  } finally {
+    await other.close();
+  }
+});
+
+test('unavailable draft storage leaves the drawing editable and downloadable', async () => {
+  await place('resistor', 0, 0);
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => { throw new DOMException('Storage full', 'QuotaExceededError'); };
+  });
+  await page.locator('#drafts').click();
+  await page.locator('#autosave').click();
+  assert.equal(await page.locator('#autosave').isChecked(), false);
+  assert.match(await page.locator('#draft-status').textContent(), /Use Save/);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Save project' }).click();
+  await page.getByRole('textbox', { name: 'File name' }).fill('Manual');
+  const file = await downloadFrom(page.getByRole('button', { name: 'Save', exact: true }), 'Manual.json');
+  assert.equal(JSON.parse(await readFile(file)).devices[0].text, 'R_1');
+});
+
+test('a damaged draft cannot replace a drawing and can be deleted independently', async () => {
+  await place('resistor', 0, 0);
+  await page.evaluate(() => {
+    localStorage.setItem('schemhek.draft.bad', JSON.stringify({ name: 'Damaged', source: '{}', time: Date.now() }));
+    localStorage.setItem('unrelated', 'keep');
+  });
+  await page.locator('#drafts').click();
+  const dialog = page.getByRole('dialog', { name: 'Local drafts' });
+  await dialog.getByRole('button', { name: 'Restore' }).click();
+  assert.match(await page.locator('#draft-status').textContent(), /could not be opened/);
+  page.once('dialog', dialog => dialog.accept());
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  assert.deepEqual(await page.evaluate(() => Object.entries(localStorage)), [['unrelated', 'keep']]);
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  assert.equal(await page.locator('#art text').textContent(), 'R1');
+});
+
+test('all six math styles download in one vector PDF with embedded faces', async () => {
+  await page.locator('button[data-mode="label"]').click();
+  await clickAt(0, 0);
+  await page.getByLabel('Format').selectOption('latex');
+  const formula = String.raw`\mathit{V}+\mathbf{B}+\mathsf{S}+\mathtt{T}+\mathcal{L}+\mathbb{R}`;
+  await page.locator('[name="label"]').fill(formula);
+  await page.getByRole('button', { name: 'Apply changes' }).click();
+  const pdf = await readFile(await downloadFrom(await exportControl('pdf'), 'Untitled schematic.pdf'), 'latin1');
+  assert.equal(pdf.match(/\/FontFile2\b/g)?.length, 5);
+  assert.doesNotMatch(pdf, /\/Subtype\s*\/Image\b/);
+  const svg = await readFile(await downloadFrom(await exportControl('svg'), 'Untitled schematic.svg'), 'utf8');
+  assert.equal(svg.match(/@font-face/g)?.length, 5);
+  assert.match(svg, /font-style="italic"/);
+  assert.match(svg, /font-weight="bold"/);
+  assert.match(svg, /SchemHek Script/);
+  assert.match(svg, /SchemHek Double/);
+});
+
+test('math spacing distinguishes signs, binary operators and relations and aligns paired scripts', async () => {
+  await page.locator('button[data-mode="label"]').click();
+  await clickAt(0, 0);
+  await page.getByLabel('Format').selectOption('latex');
+  await page.locator('[name="label"]').fill(String.raw`-V+I=R_{in}^{2}`);
+  await page.getByRole('button', { name: 'Apply changes' }).click();
+  const spans = await page.locator('#art tspan').evaluateAll(nodes => nodes.map(node => ({
+    text: node.textContent, x: Number(node.getAttribute('x')), y: Number(node.getAttribute('y')),
+    width: node.getComputedTextLength(),
+  })));
+  assert.deepEqual(spans.map(item => item.text), ['−V', '+', 'I', '=', 'R', 'in', '2']);
+  const gap = i => spans[i + 1].x - spans[i].x - spans[i].width;
+  assert(gap(0) > 0 && gap(2) > gap(0));
+  assert.equal(spans[5].x, spans[6].x);
+  assert(spans[5].y > spans[4].y && spans[6].y < spans[4].y);
 });
