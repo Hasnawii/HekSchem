@@ -17,6 +17,7 @@ const baseSymbols = {
   },
   pmos: {
     name: "PMOS", prefix: "M", defaultLabel: "",
+    defaultVerticalFlip: true,
     pins: [[-2, 0], [1, -2], [1, 2]],
     shapes: [
       { points: [[-2, 0], [-0.25, 0]] },
@@ -44,6 +45,7 @@ const baseSymbols = {
   },
   pmos4: {
     name: "PMOS · 4 pin", prefix: "M", defaultLabel: "",
+    defaultVerticalFlip: true,
     pins: [[-2, 0], [1, -2], [1, 2], [2, 0]],
     shapes: [
       { points: [[-2, 0], [-0.25, 0]] },
@@ -70,6 +72,7 @@ const baseSymbols = {
   },
   pnp: {
     name: "PNP", prefix: "Q", defaultLabel: "",
+    defaultVerticalFlip: true,
     pins: [[-2, 0], [1, -2], [1, 2]],
     shapes: [
       { points: [[-2, 0], [0, 0]] },
@@ -218,7 +221,10 @@ function switchContact(x, y) {
 export const symbols = {
   ...baseSymbols,
   njfet: jfet('N-channel JFET', filled([-.04, 0], [-.47, -.15], [-.47, .15])),
-  pjfet: jfet('P-channel JFET', filled([-.47, 0], [-.04, -.15], [-.04, .15])),
+  pjfet: {
+    ...jfet('P-channel JFET', filled([-.47, 0], [-.04, -.15], [-.04, .15])),
+    defaultVerticalFlip: true,
+  },
   polarizedCap: {
     name: 'Polarized capacitor', prefix: 'C', defaultLabel: '', pins: [[-2, 0], [2, 0]],
     shapes: [

@@ -202,6 +202,33 @@ test('sharing the editor points to the deployed brand image', async () => {
   }
 });
 
+test('PMOS and PNP place upright and use that orientation as zero in the inspector', async () => {
+  const arrowYs = async polygon => (await polygon.getAttribute('points'))
+    .split(' ').map(pair => Number(pair.split(',')[1]));
+  const library = page.getByRole('complementary', { name: 'Library', exact: true });
+  for (const [kind, x] of [['pmos', -4], ['pnp', 4]]) {
+    const symbol = library.locator(`[data-symbol="${kind}"]`);
+    const libraryArrow = await arrowYs(symbol.locator('polygon'));
+    assert(libraryArrow.every(y => y < 0), kind);
+
+    await symbol.click();
+    await page.mouse.move(...await screenPoint(x, 0));
+    const ghost = page.locator('#overlay polygon');
+    await ghost.waitFor();
+    assert.deepEqual(await arrowYs(ghost), libraryArrow, kind);
+    await clickAt(x, 0);
+    const placedArrow = page.locator('#art [data-kind="device"]').last().locator('polygon');
+    assert.deepEqual(await arrowYs(placedArrow), libraryArrow, kind);
+    const rotation = page.locator('[name="rotation"]');
+    assert.equal(await rotation.inputValue(), '0');
+    assert.equal(await page.getByLabel('Mirrored', { exact: true }).isChecked(), false);
+
+    await rotation.selectOption('2');
+    await page.getByRole('button', { name: 'Apply changes' }).click();
+    assert((await arrowYs(placedArrow)).every(y => y > 0), kind);
+  }
+});
+
 test('Space drags the view, switches wire elbows, and Backspace respects text editing', async () => {
   await place('resistor', 0, 0);
   const canvas = page.locator('#canvas');

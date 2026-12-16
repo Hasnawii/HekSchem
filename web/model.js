@@ -23,6 +23,13 @@ export function orient([x, y], rotation, flipped) {
   return [x, y];
 }
 
+// Compose the placement orientation with the symbol's default. Applying this
+// twice also converts a saved orientation back to the editor's controls.
+export function symbolOrientation(kind, rotation = 0, flipped = false) {
+  if (symbols[kind]?.defaultVerticalFlip) return { rotation: modulo(rotation % 4 + 2, 4), flipped: !flipped };
+  return { rotation, flipped };
+}
+
 export const transform = (item, point) => add(item.at, orient(point, item.rotation, item.flipped));
 export const pins = device => symbols[device.kind].pins.map(p => transform(device, p));
 function contacts(device) {
@@ -297,7 +304,7 @@ export function newDevice(figure, kind, at, rotation = 0, flipped = false) {
   const { prefix, defaultLabel } = symbols[kind];
   const used = new Set(figure.devices.map(device => device.text));
   const text = prefix ? `${prefix}_${nextDeviceNumber(prefix, used)}` : defaultLabel;
-  return { kind, at, text, style: 'simple', rotation, flipped, label_shift: [0, 0] };
+  return { kind, at, text, style: 'simple', ...symbolOrientation(kind, rotation, flipped), label_shift: [0, 0] };
 }
 
 function validatePoint(value) {

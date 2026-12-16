@@ -11,6 +11,36 @@ test('each symbol appears in exactly one library group', () => {
   assert.deepEqual(symbolGroups.flatMap(([, kinds]) => kinds).sort(), Object.keys(symbols).sort());
 });
 
+test('new P-type transistors place source or emitter above drain or collector', () => {
+  const figure = emptyFigure();
+  for (const kind of ['pmos', 'pmos4', 'pnp', 'pjfet']) {
+    const device = newDevice(figure, kind, [0, 0]);
+    const [input, drainOrCollector, sourceOrEmitter, bulk] = pins(device);
+    assert.deepEqual(input, [-2, 0], kind);
+    assert.deepEqual(drainOrCollector, [1, 2], kind);
+    assert.deepEqual(sourceOrEmitter, [1, -2], kind);
+    if (kind === 'pmos4') assert.deepEqual(bulk, [2, 0]);
+    if (kind === 'pmos' || kind === 'pnp') {
+      const arrow = symbols[kind].shapes.find(shape => shape.fill);
+      assert(arrow.points.every(point => transform(device, point)[1] < 0), kind);
+    }
+  }
+  for (const kind of ['nmos', 'nmos4', 'npn', 'njfet']) {
+    assert.deepEqual(pins(newDevice(figure, kind, [0, 0]))[2], [1, 2], kind);
+  }
+});
+
+test('existing P-type transistors retain their saved orientation and wire connections', () => {
+  const figure = emptyFigure();
+  const saved = { ...newDevice(figure, 'pmos', [0, 0]), rotation: 0, flipped: false };
+  addDevice(figure, saved);
+  addWire(figure, [[1, 2], [1, 4]]);
+  const reopened = readFigure(JSON.stringify(figure));
+  assert.deepEqual(reopened, figure);
+  assert.deepEqual(pins(reopened.devices[0])[2], [1, 2]);
+  assert(connectionAt(reopened, [1, 2]));
+});
+
 test('single cells and two-cell batteries use distinct symbols and share label numbering', () => {
   const plateWidths = kind => symbols[kind].shapes.flatMap(({ points: [[x1, y1], [x2, y2]] }) =>
     y1 === y2 ? [Math.abs(x2 - x1)] : []);

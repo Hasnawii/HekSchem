@@ -1,7 +1,7 @@
 import { html, svg } from './dom.js';
 import { fontStack, schematicFonts } from './fonts.js';
 import { parseLatex, previewRuns } from './format.js';
-import { equal, isGridCoordinate, maxLabelLength, minimumGridStep } from './model.js';
+import { equal, isGridCoordinate, maxLabelLength, minimumGridStep, symbolOrientation } from './model.js';
 import { drawMathLabel, drawingBounds } from './render.js';
 import { symbols } from './symbols.js';
 
@@ -116,7 +116,8 @@ export function renderInspector(target, figure, selection, onEdit) {
   const x = positionInput('X', item.at[0]), y = positionInput('Y', item.at[1]);
   position.append(html('legend', 'Position'), propertyField('X', x), propertyField('Y', y));
   form.append(position);
-  const currentRotation = (item.rotation % 4 + 4) % 4;
+  const orientation = symbolOrientation(item.kind, item.rotation, item.flipped);
+  const currentRotation = (orientation.rotation % 4 + 4) % 4;
   const rotation = html('select');
   rotation.name = 'rotation';
   for (let turn = 0; turn < 4; turn++) {
@@ -128,7 +129,7 @@ export function renderInspector(target, figure, selection, onEdit) {
   const mirrored = html('input');
   mirrored.type = 'checkbox';
   mirrored.name = 'mirrored';
-  mirrored.checked = item.flipped;
+  mirrored.checked = orientation.flipped;
   if (!isNote || item.arrow) {
     const mirrorField = propertyField('Mirrored', mirrored);
     mirrorField.className = 'property-checkbox';
@@ -149,8 +150,10 @@ export function renderInspector(target, figure, selection, onEdit) {
     }
     const at = [x.valueAsNumber, y.valueAsNumber];
     const turn = Number(rotation.value);
+    const savedOrientation = symbolOrientation(item.kind, turn, mirrored.checked);
     const updated = { ...item, at, text: text.value === originalText ? item.text : text.value,
-      style: style.value, rotation: turn === currentRotation ? item.rotation : turn, flipped: mirrored.checked };
+      style: style.value, rotation: turn === currentRotation ? item.rotation : savedOrientation.rotation,
+      flipped: savedOrientation.flipped };
     const moved = !equal(updated.at, item.at) || updated.rotation !== item.rotation || updated.flipped !== item.flipped;
     if (!moved && updated.text === item.text && updated.style === item.style) return;
     const focused = document.activeElement.name;

@@ -2,7 +2,7 @@ import { svg } from './dom.js';
 import { fontStack, schematicFonts } from './fonts.js';
 import { parseLatex, previewRuns } from './format.js';
 import { layoutMath } from './math-layout.js';
-import { arrowShapes, deviceLabel, junctionPoints, noteLabel, refKey, transform } from './model.js';
+import { arrowShapes, deviceLabel, junctionPoints, noteLabel, orient, refKey, symbolOrientation, transform } from './model.js';
 import { railLabel, railSymbolShapes, supplyRails } from './rails.js';
 import { symbols } from './symbols.js';
 
@@ -29,7 +29,9 @@ export function symbolDrawing(parent, kind, place, color, paper, {
 }
 
 export function symbolThumbnail(kind) {
-  const points = symbols[kind].shapes.flatMap(shape => shape.points);
+  const { rotation, flipped } = symbolOrientation(kind);
+  const place = point => orient(point, rotation, flipped);
+  const points = symbols[kind].shapes.flatMap(shape => shape.points.map(place));
   const xs = points.map(([x]) => x);
   const ys = points.map(([, y]) => y);
   const left = Math.min(0, ...xs), right = Math.max(0, ...xs);
@@ -37,7 +39,7 @@ export function symbolThumbnail(kind) {
   const width = Math.max(2.5, right - left + .8), height = Math.max(2.5, bottom - top + .8);
   const x = (left + right - width) / 2, y = (top + bottom - height) / 2;
   const image = svg('svg', { viewBox: [x, y, width, height].join(' '), 'aria-hidden': 'true' });
-  symbolDrawing(image, kind, point => point, 'currentColor', 'none', { thumbnail: true });
+  symbolDrawing(image, kind, place, 'currentColor', 'none', { thumbnail: true });
   return image;
 }
 
