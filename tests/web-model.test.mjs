@@ -8,7 +8,7 @@ import { addDevice, addWire, connectionAt, copySelection, deleteSelection, empty
   toggleJunction, transform } from '../web/model.js';
 import { railLabel, supplyRails } from '../web/rails.js';
 import { exportFigure } from '../web/export.js';
-import { exportTex, labelTex, previewRuns } from '../web/format.js';
+import { exportTex, labelTex, parseLatex, previewRuns } from '../web/format.js';
 
 test('each symbol appears in exactly one library group', () => {
   assert.deepEqual(symbolGroups.flatMap(([, kinds]) => kinds).sort(), Object.keys(symbols).sort());
@@ -160,7 +160,9 @@ test('simple and legacy LaTeX labels render microamp units', () => {
 test('plain text, simple notation, and braced LaTeX have distinct label rules', () => {
   assert.deepEqual(previewRuns('C_1', 'plain'), [['C_1', 0]]);
   assert.deepEqual(previewRuns('C_1', 'simple'), [['C', 0], ['1', 1]]);
-  assert.deepEqual(previewRuns(String.raw`V_{\mathrm{OUT}}^2`, 'latex'), [['V', 0], ['OUT', 1], ['2', -1]]);
+  const latex = parseLatex(String.raw`V_{\mathrm{OUT}}^2`);
+  assert.deepEqual(latex.map(node => node.type), ['text', 'script', 'script']);
+  assert.equal(latex[1].children[0].name, 'mathrm');
   assert.equal(labelTex('C_1', 'plain'), String.raw`C\_1`);
   assert.equal(labelTex('C_1', 'simple'), String.raw`\(C_{1}\)`);
 });

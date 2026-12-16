@@ -24,3 +24,8 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm run test:browser
+      - name: Install TeX Live
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends texlive-latex-extra texlive-pictures texlive-fonts-recommended
+      - run: node tests/tex/compile.mjs

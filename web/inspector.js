@@ -1,6 +1,8 @@
-import { html } from './dom.js';
-import { previewRuns } from './format.js?v=9';
+import { html, svg } from './dom.js';
+import { fontStack, schematicFonts } from './fonts.js?v=7';
+import { parseLatex, previewRuns } from './format.js?v=10';
 import { equal, isGridCoordinate, maxLabelLength, minimumGridStep } from './model.js?v=8';
+import { drawMathLabel, drawingBounds } from './render.js?v=10';
 import { symbols } from './symbols.js?v=8';
 
 const labelFormats = {
@@ -84,13 +86,30 @@ export function renderInspector(target, figure, selection, onEdit) {
   preview.append(html('span', 'Preview'), sample);
   const updateSample = () => {
     hint.textContent = labelFormats[style.value].hint;
+    if (style.value === 'latex' && text.value.trim()) {
+      try {
+        const parsed = parseLatex(text.value);
+        const image = svg('svg', { role: 'img', 'aria-label': text.value });
+        const drawing = svg('g', { 'font-family': fontStack(schematicFonts[figure.font]) });
+        image.append(drawing);
+        sample.replaceChildren(image);
+        preview.hidden = false;
+        drawMathLabel(drawing, parsed, { at: [0, 0], anchor: 'center' }, 'currentColor');
+        const box = drawingBounds(drawing);
+        image.setAttribute('viewBox', `${box.x} ${box.y} ${box.width} ${box.height}`);
+        image.setAttribute('width', box.width * 17);
+        image.setAttribute('height', box.height * 17);
+        return;
+      } catch (error) {
+        hint.textContent = error.message;
+      }
+    }
     const runs = previewRuns(text.value, style.value);
     sample.replaceChildren(...runs.map(([value, shift]) => html(shift > 0 ? 'sub' : shift < 0 ? 'sup' : 'span', value)));
     preview.hidden = !runs.length;
   };
   style.addEventListener('change', updateSample);
   text.addEventListener('input', updateSample);
-  updateSample();
   form.append(propertyField(isNote ? 'Label' : 'Device name', text), propertyField('Format', style), hint, preview);
 
   const position = html('fieldset', undefined, 'property-position');
@@ -139,4 +158,6 @@ export function renderInspector(target, figure, selection, onEdit) {
     target.querySelector('form')?.elements.namedItem(focused)?.focus({ preventScroll: true });
   });
   target.append(form);
+  updateSample();
+  return updateSample;
 }

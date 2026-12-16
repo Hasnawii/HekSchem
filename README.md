@@ -32,7 +32,7 @@ The toolbar stores cut and copied objects in the current editor tab, so Paste wo
 
 The library groups transistors, passives, diodes, sources and terminals, switches, and amplifiers and blocks. It includes N- and P-channel JFETs, LEDs, Zener and Schottky diodes, polarized capacitors, potentiometers, transformers, single cells, two-cell batteries, AC voltage sources, and SPST and SPDT switches.
 
-The default **Simple** label format accepts `V_BIAS` for a subscript, `V^2` for a superscript, and `I_BIAS = 100 uA` for a current label with µA. Use braces for multi-word scripts, as in `V_{input bias}`. **Plain text** keeps the input literal. **LaTeX** accepts math fragments and previews common notation. Drag a device label to reposition it independently of its symbol.
+The default **Simple** label format accepts `V_BIAS` for a subscript, `V^2` for a superscript, and `I_BIAS = 100 uA` for a current label with µA. Use braces for multi-word scripts, as in `V_{input bias}`. **Plain text** keeps the input literal. **LaTeX** uses the same supported math syntax in the inspector, on the canvas, and in exports. Drag a device label to reposition it independently of its symbol.
 
 Choose **Label font** in the toolbar to set the typeface for all schematic labels. The choice is stored in the project and also applies to labels added later. Liberation Serif matches the metrics of Times New Roman, and Liberation Sans matches the metrics of Arial. PDF and SVG embed the selected font, and PNG uses it for rendering. CircuiTikZ uses the corresponding LaTeX style, including New TX for Liberation Serif and Helvetica-style text for Liberation Sans.
 
@@ -48,7 +48,7 @@ Use **Figure Preview** or press **P** to review the drawing on white with the gr
 
 ## Development
 
-Run `node --test` with Node.js 24. For browser tests, run `npm ci`, `npx playwright install --only-shell chromium`, and `npm run test:browser`.
+Run `node --test` with Node.js 24. For browser tests, run `npm ci`, `npx playwright install --only-shell chromium`, and `npm run test:browser`. Run `node tests/tex/compile.mjs` with TeX Live to check CircuiTikZ compilation.
 
 ## License
 

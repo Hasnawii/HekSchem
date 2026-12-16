@@ -1,7 +1,7 @@
 import { svg } from './dom.js';
 import { embeddedFontStyle, encodedFont, schematicFonts } from './fonts.js?v=7';
-import { exportTex } from './format.js?v=9';
-import { drawingBounds, millimetresPerGridStep, renderFigure } from './render.js?v=9';
+import { exportTex } from './format.js?v=10';
+import { drawingBounds, millimetresPerGridStep, renderFigure } from './render.js?v=10';
 
 const svgBlob = image => new Blob([new XMLSerializer().serializeToString(image)], {
   type: 'image/svg+xml;charset=utf-8',
@@ -63,11 +63,14 @@ export async function exportFigure(figure, kind, filename) {
   if (kind === 'tex') return new Blob([exportTex(figure)], { type: 'text/plain' });
   if (!['pdf', 'svg', 'png'].includes(kind)) throw new Error('Unknown export format.');
 
-  const drawing = svg('g');
   const font = schematicFonts[figure.font];
+  if ([...figure.devices, ...figure.notes].some(item => item.style === 'latex' && item.text)) {
+    await document.fonts.load(`16px "${font.family}"`);
+  }
+  const drawing = svg('g');
   renderFigure(drawing, figure, { print: true });
   if (kind === 'pdf') {
-    const { exportPdf } = await import('./pdf.js?v=9');
+    const { exportPdf } = await import('./pdf.js?v=10');
     return exportPdf(drawing, filename, font);
   }
 

@@ -1,6 +1,7 @@
 import { svg } from './dom.js';
 import { fontStack, schematicFonts } from './fonts.js?v=7';
-import { previewRuns } from './format.js?v=9';
+import { parseLatex, previewRuns } from './format.js?v=10';
+import { layoutMath } from './math-layout.js?v=1';
 import { arrowShapes, deviceLabel, junctionPoints, noteLabel, refKey, transform } from './model.js?v=8';
 import { railLabel, railSymbolShapes, supplyRails } from './rails.js?v=8';
 import { symbols } from './symbols.js?v=8';
@@ -41,12 +42,50 @@ export function symbolThumbnail(kind) {
 }
 
 export function drawLabel(parent, item, placement, color) {
-  if (item.text) drawLabelRuns(parent, previewRuns(item.text, item.style), placement, color);
+  if (!item.text) return;
+  if (item.style === 'latex') drawMathLabel(parent, drawingNodes(item), placement, color);
+  else drawLabelRuns(parent, previewRuns(item.text, item.style), placement, color);
 }
 
 export function drawRailLabel(parent, rail, labelShift, color) {
+  const placement = railLabel(rail, labelShift);
+  if (rail.labels.some(item => item.style === 'latex')) {
+    const nodes = rail.labels.flatMap((item, i) => i ? [{ type: 'text', value: ' / ' }, ...drawingNodes(item)] : drawingNodes(item));
+    drawMathLabel(parent, nodes, placement, color);
+    return;
+  }
   const runs = rail.labels.flatMap(({ text, style }, i) => i ? [[' / ', 0], ...previewRuns(text, style)] : previewRuns(text, style));
-  drawLabelRuns(parent, runs, railLabel(rail, labelShift), color);
+  drawLabelRuns(parent, runs, placement, color);
+}
+
+function drawingNodes(item) {
+  if (item.style === 'latex') {
+    try { return parseLatex(item.text); } catch { return [{ type: 'text', value: item.text }]; }
+  }
+  return previewRuns(item.text, item.style).map(([value, shift]) => {
+    const text = { type: 'text', value };
+    return shift ? { type: 'script', marker: shift > 0 ? '_' : '^', children: [text] } : text;
+  });
+}
+
+export function drawMathLabel(parent, nodes, { at: [x, y], anchor }, color) {
+  const family = parent.closest('[font-family]')?.getAttribute('font-family') ?? 'serif';
+  const box = layoutMath(nodes, family);
+  const left = x - (anchor.endsWith('w') ? 0 : anchor.endsWith('e') ? box.width : box.width / 2);
+  const baseline = y - (anchor.startsWith('s') ? box.bottom : anchor.startsWith('n') ? box.top : (box.top + box.bottom) / 2);
+  const text = svg('text', { fill: color, 'xml:space': 'preserve', 'data-math-label': '' });
+  for (const { value, x, y, size, style } of box.glyphs) {
+    const run = svg('tspan', { x: left + x, y: baseline + y, 'font-size': size });
+    if (style.family) run.setAttribute('font-family', style.family);
+    if (style.italic) run.setAttribute('font-style', 'italic');
+    if (style.bold) run.setAttribute('font-weight', 'bold');
+    run.textContent = value;
+    text.append(run);
+  }
+  for (const { points, width } of box.strokes) {
+    drawPath(parent, points.map(([x, y]) => [left + x, baseline + y]), color, false, width);
+  }
+  parent.append(text);
 }
 
 function drawLabelRuns(parent, runs, { at: [x, y], anchor }, color) {

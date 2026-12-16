@@ -396,6 +396,58 @@ test('tablet clipboard buttons renumber copies and preserve cut device names', a
   for (const button of [cut, copy, paste]) assert.equal(await button.isEnabled(), false);
 });
 
+test('LaTeX label geometry appears in the inspector, canvas, and figure exports', async () => {
+  await page.locator('button[data-mode="label"]').click();
+  await clickAt(0, 0);
+  await page.getByLabel('Format').selectOption('latex');
+  const formula = String.raw`\frac{I}{2}\leq\sqrt{V}+\hat{v}`;
+  await page.locator('[name="label"]').fill(formula);
+  const sample = page.locator('.label-sample svg');
+  assert.equal(await sample.locator('polyline').count(), 3);
+  assert.equal(await sample.locator('text').textContent(), 'I2≤V+v');
+  await page.getByRole('button', { name: 'Apply changes' }).click();
+
+  const annotation = page.locator('#art [data-kind="note"]');
+  assert.equal(await annotation.locator('polyline').count(), 3);
+  const values = await annotation.locator('tspan').evaluateAll(spans => spans.map(span => [span.textContent, Number(span.getAttribute('y'))]));
+  assert.deepEqual(values.map(([text]) => text), ['I', '2', '≤', 'V', '+', 'v']);
+  assert(values[0][1] < values[1][1]);
+
+  const exported = {};
+  for (const format of ['svg', 'png', 'pdf', 'tex']) {
+    exported[format] = await readFile(await downloadFrom(await exportControl(format), `Untitled schematic.${format}`));
+  }
+  assert.equal(exported.svg.toString().match(/<polyline\b/g)?.length, 3);
+  assert.match(exported.svg.toString(), />≤<\/tspan>/);
+  assert(!exported.svg.toString().includes('\\frac'));
+  assert.equal(exported.png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.match(exported.pdf.toString('latin1'), /^%PDF-[\s\S]*\/FontFile2\b/);
+  assert.doesNotMatch(exported.pdf.toString('latin1'), /\/Subtype\s*\/Image\b/);
+  assert(exported.tex.toString().includes(formula));
+});
+
+test('the shortcut guide gives action labels room and keeps Done visible on a phone', async () => {
+  const help = page.getByRole('button', { name: 'Keyboard shortcuts' });
+  const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await help.click();
+  const draw = dialog.getByText('Draw a wire', { exact: true });
+  assert((await draw.boundingBox()).width >= 160);
+  assert((await draw.boundingBox()).height <= 36);
+  await dialog.getByRole('button', { name: 'Done' }).click();
+
+  await page.setViewportSize({ width: 390, height: 550 });
+  await help.click();
+  const list = dialog.locator('.shortcut-list');
+  const done = dialog.getByRole('button', { name: 'Done' });
+  assert((await draw.boundingBox()).width >= 120);
+  assert(await list.evaluate(element => element.scrollHeight > element.clientHeight));
+  await dialog.getByText('Cut / copy / paste', { exact: true }).scrollIntoViewIfNeeded();
+  const footer = await done.boundingBox();
+  assert(footer.y >= 0 && footer.y + footer.height < 550);
+  await done.click();
+  assert.equal(await dialog.isVisible(), false);
+});
+
 test('CircuiTikZ flags an unsupported imported label and accepts the edited project', async () => {
   const figure = emptyFigure();
   const unsupported = String.raw`\extraLabelMacro{V}`;
@@ -416,6 +468,7 @@ test('CircuiTikZ flags an unsupported imported label and accepts the edited proj
   await dialog.getByRole('button', { name: 'OK' }).click();
 
   await clickAt(0, 0);
+  assert.match(await page.locator('#label-format-hint').textContent(), /unsupported/);
   await page.getByLabel('Format').selectOption('plain');
   await page.getByRole('button', { name: 'Apply changes' }).click();
   const path = await downloadFrom(await exportControl('tex'), 'Labels.tex');

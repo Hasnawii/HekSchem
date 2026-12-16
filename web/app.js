@@ -1,14 +1,14 @@
 import { html, svg } from './dom.js';
-import { exportFigure } from './export.js?v=9';
+import { exportFigure } from './export.js?v=10';
 import { fontStack, schematicFonts } from './fonts.js?v=7';
-import { renderInspector } from './inspector.js?v=9';
+import { renderInspector } from './inspector.js?v=10';
 import {
   add, addDevice, addWire, arrowShapes, connectionAt, copySelection, deleteSelection, deviceLabel, elbow, emptyFigure,
   equal, maxProjectBytes, minimumGridStep, moveGroup, newDevice, noteLabel, parseProjectJson, pasteSelection, readFigure,
   refKey, replaceDevice, snapConnection, snapToGrid, toggleJunction, transform, validateFigure,
 } from './model.js?v=8';
 import { supplyRails } from './rails.js?v=8';
-import { circle, drawLabel, drawPath, drawRailLabel, drawingBounds, renderFigure, symbolDrawing, symbolThumbnail } from './render.js?v=9';
+import { circle, drawLabel, drawPath, drawRailLabel, drawingBounds, renderFigure, symbolDrawing, symbolThumbnail } from './render.js?v=10';
 import { symbols, symbolGroups } from './symbols.js?v=8';
 
 const $ = selector => document.querySelector(selector);
@@ -42,6 +42,7 @@ const state = {
 };
 let statusTimer;
 let overlayFrame;
+let updateInspectorPreview;
 let spaceHeld = false;
 let editorClipboard = null;
 const touches = new Map();
@@ -174,9 +175,13 @@ function focusSelectionLabel(select = false) {
   if (select) input.select();
 }
 
-function refresh() {
+function redrawArt() {
   art.replaceChildren();
   renderFigure(art, state.figure, { interactive: !state.preview, selected: state.preview ? [] : state.selection, print: state.preview });
+}
+
+function refresh() {
+  redrawArt();
   const canvasMode = state.preview && state.mode !== 'pan' ? 'preview' : state.mode;
   stage.dataset.mode = canvasMode;
   for (const button of document.querySelectorAll('button[data-mode]')) {
@@ -197,7 +202,7 @@ function refresh() {
   $('#delete-selection').disabled = !selection.length;
   workspace.classList.toggle('has-selection', Boolean(selection.length));
   if (!selection.length) setPropertiesOpen(false);
-  renderInspector($('#selection-details'), state.figure, selection, editSelection);
+  updateInspectorPreview = renderInspector($('#selection-details'), state.figure, selection, editSelection);
   updateView();
   scheduleOverlay();
 }
@@ -715,10 +720,18 @@ fontPicker.addEventListener('change', () => {
   remember();
   state.figure.font = fontPicker.value;
   updateFont();
+  redrawArt();
+  updateInspectorPreview?.();
+  scheduleOverlay();
   updateHistoryControls();
   if (state.preview) fit();
 });
-document.fonts.addEventListener('loadingdone', () => { if (state.preview) fit(); });
+document.fonts.addEventListener('loadingdone', () => {
+  if (art.querySelector('[data-math-label]')) redrawArt();
+  updateInspectorPreview?.();
+  scheduleOverlay();
+  if (state.preview) fit();
+});
 $('#zoom-in').addEventListener('click', () => zoomAt(1.2, [stage.clientWidth / 2, stage.clientHeight / 2]));
 $('#zoom-out').addEventListener('click', () => zoomAt(1 / 1.2, [stage.clientWidth / 2, stage.clientHeight / 2]));
 libraryToggle.addEventListener('click', () => {

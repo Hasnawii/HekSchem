@@ -5,6 +5,9 @@ import { fontKey, schematicFonts } from './fonts.js?v=7';
 
 const mathSymbols = Object.fromEntries('alpha beta gamma delta Delta epsilon theta lambda mu pi rho sigma tau phi omega Omega pm times cdot rightarrow'
   .split(' ').map((name, i) => [name, [...'αβγδΔεθλμπρστφωΩ±×·→'][i]]));
+const latexSymbols = { ...mathSymbols, varepsilon: 'ϵ', varphi: 'ϕ', vartheta: 'ϑ', partial: '∂', nabla: '∇', infty: '∞',
+  le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠', approx: '≈', propto: '∝', div: '÷', prime: '′',
+  sum: '∑', int: '∫', log: 'log', ln: 'ln', sin: 'sin', cos: 'cos', tan: 'tan' };
 const escapeText = { '\\': '\\textbackslash{}', '{': '\\{', '}': '\\}', '&': '\\&', '%': '\\%',
   '$': '\\$', '#': '\\#', '_': '\\_', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}',
   'µ': '\\ensuremath{\\mu}', 'μ': '\\ensuremath{\\mu}', 'Ω': '\\ensuremath{\\Omega}' };
@@ -22,10 +25,6 @@ function micro(unit, alphabet = 'mathrm') {
   return unit ? `\\mu\\${alphabet}{${unit}}` : '\\mu{}';
 }
 
-function normalizeLatex(text, alphabet) {
-  return text.replace(compact, (_, unit) => micro(unit, alphabet)).replace(/[µμ]/g, () => '\\mu{}');
-}
-
 function splitScripts(text, pattern) {
   const runs = [];
   let end = 0;
@@ -40,19 +39,20 @@ function splitScripts(text, pattern) {
 }
 
 const simpleScripts = /([_^])(?:\{([^{}]+)\}|([\p{L}\p{N}]+))/gu;
-const mathAtoms = new Set([...Object.keys(mathSymbols), 'varepsilon', 'varphi', 'vartheta', 'partial', 'nabla', 'infty',
-  'le', 'leq', 'ge', 'geq', 'ne', 'neq', 'approx', 'propto', 'div', 'prime', 'sum', 'int', 'log', 'ln', 'sin', 'cos', 'tan']);
 const mathGroups = new Map([
   ['frac', 2], ['dfrac', 2], ['tfrac', 2], ['sqrt', 1], ['mathrm', 1], ['mathit', 1], ['mathbf', 1], ['mathsf', 1],
   ['mathtt', 1], ['mathcal', 1], ['mathbb', 1], ['overline', 1], ['hat', 1], ['bar', 1], ['vec', 1],
 ]);
-const mathEscapes = new Set([' ', ',', ';', ':', '!', '{', '}', '%', '$', '#', '_', '&']);
+const mathSpaces = new Map([[' ', .32], [',', .17], [';', .28], [':', .22], ['!', -.17]]);
+const mathEscapes = new Set(['{', '}', '%', '$', '#', '_', '&']);
 const mathLiteral = /^[A-Za-z0-9+\-*/=<>.,:;!?()\[\]|]$/;
 const microCommand = new RegExp(`^mu${units}$`);
 const whitespace = token => /^\s+$/.test(token ?? '');
 
-function latexMath(text, alphabet) {
-  // Rebuild the fragment from a restricted math grammar before adding it to a TikZ node.
+const labelText = (value, tex = value) => ({ type: 'text', value, tex });
+
+export function parseLatex(text) {
+  // Only known commands and balanced groups can reach either renderer.
   const tokens = text.match(/\\(?:[A-Za-z]+|[^\r\n])|\s+|./gu) ?? [];
   let next = 0;
   let depth = 0;
@@ -68,64 +68,71 @@ function latexMath(text, alphabet) {
     const contents = read();
     if (tokens[next++] !== '}') throw new Error('Balance the braces in the LaTeX label.');
     depth--;
-    return `{${contents}}`;
+    return contents;
   }
 
   function textArgument() {
-    let result = '';
+    let value = '', tex = '';
     while (next < tokens.length && tokens[next] !== '}') {
       const token = tokens[next++];
-      if (whitespace(token)) result += ' ';
-      else if (token.startsWith('\\') && mathEscapes.has(token.slice(1))) result += token;
+      if (whitespace(token)) { value += ' '; tex += ' '; }
+      else if (token.startsWith('\\') && mathEscapes.has(token.slice(1))) {
+        value += token.slice(1);
+        tex += token;
+      } else if (token.startsWith('\\') && mathSpaces.has(token.slice(1))) {
+        if (token !== '\\!') value += ' ';
+        tex += token;
+      }
       else if (/^[\p{L}\p{N}\p{P}\p{S}]$/u.test(token) && token !== '\\' && token !== '{') {
-        result += escapeText[token] ?? token;
+        value += token;
+        tex += escapeText[token] ?? token;
       } else throw new Error('Use literal text inside \\text{…}.');
     }
-    return result;
+    return [labelText(value, tex)];
   }
 
   function atom() {
     const token = tokens[next];
-    if (token === '{') return group();
+    if (token === '{') return { type: 'group', children: group() };
     if (token === undefined || token === '}' || token === '_' || token === '^') {
       throw new Error('Add a value after the subscript or superscript marker.');
     }
     next++;
-    if (mathLiteral.test(token)) return token;
-    if (token === 'µ') return micro();
-    if (Object.hasOwn(greek, token)) return greek[token];
+    if (mathLiteral.test(token)) return labelText(token);
+    if (token === 'µ') return { type: 'micro', unit: '' };
+    if (Object.hasOwn(greek, token)) return labelText(token, greek[token]);
     if (!token.startsWith('\\') || token.length === 1) {
       throw new Error('Use supported math symbols or put literal text in \\text{…}.');
     }
     const name = token.slice(1);
     const compactUnit = microCommand.exec(name);
-    if (compactUnit) return micro(compactUnit[1], alphabet);
-    if (mathAtoms.has(name) || mathEscapes.has(name)) return token;
-    if (name === 'text') return token + group(textArgument);
-    const args = mathGroups.get(name);
-    if (!args) throw new Error(`The LaTeX command ${token.slice(0, 32)} is unsupported.`);
-    let result = token;
-    for (let i = 0; i < args; i++) result += group();
-    return result;
+    if (compactUnit) return { type: 'micro', unit: compactUnit[1] };
+    if (Object.hasOwn(latexSymbols, name)) return labelText(latexSymbols[name], token);
+    if (mathEscapes.has(name)) return labelText(name, token);
+    if (mathSpaces.has(name)) return { type: 'space', width: mathSpaces.get(name), tex: token };
+    if (name === 'text') return { type: 'command', name, args: [group(textArgument)] };
+    const count = mathGroups.get(name);
+    if (!count) throw new Error(`The LaTeX command ${token.slice(0, 32)} is unsupported.`);
+    return { type: 'command', name, args: Array.from({ length: count }, () => group()) };
   }
 
   function expression() {
     const scripts = new Set();
-    let result = '';
+    const result = [];
     while (next < tokens.length && tokens[next] !== '}') {
       const token = tokens[next];
       if (whitespace(token)) {
         next++;
-        result += ' ';
+        result.push({ type: 'space', width: 0, tex: ' ' });
       } else if (token === '_' || token === '^') {
         if (scripts.has(token)) throw new Error('Use one subscript and one superscript per math symbol.');
         scripts.add(token);
         next++;
         skipSpaces();
-        result += token + (tokens[next] === '{' ? group() : `{${atom()}}`);
+        result.push({ type: 'script', marker: token, children: tokens[next] === '{' ? group() : [atom()] });
       } else {
         scripts.clear();
-        result += atom();
+        result.push(atom());
       }
     }
     return result;
@@ -136,14 +143,20 @@ function latexMath(text, alphabet) {
   return result;
 }
 
+function mathTex(nodes, alphabet) {
+  const group = children => `{${mathTex(children, alphabet)}}`;
+  return nodes.map(node => {
+    if (node.type === 'micro') return micro(node.unit, alphabet);
+    if (node.type === 'group') return group(node.children);
+    if (node.type === 'script') return node.marker + group(node.children);
+    if (node.type === 'command') return `\\${node.name}` + node.args.map(group).join('');
+    return node.tex;
+  }).join('');
+}
+
 export function previewRuns(text, style) {
-  if (style === 'plain') return text ? [[text, 0]] : [];
   if (style === 'simple') return splitScripts(normalizeSimple(text).replace(/\s*=\s*/g, ' = '), simpleScripts);
-  const normalized = normalizeLatex(text).replace(/\\([A-Za-z]+)/g, (all, name) => mathSymbols[name] ?? all)
-    .replace(/\\(?:mathrm|text|mathit|mathbf)\{([^{}]*)\}/g, '$1').replace(/\\[,;: ]/g, ' ')
-    .replace(/\s*=\s*/g, ' = ');
-  return splitScripts(normalized, /([_^])(?:\{([^{}]*)\}|([^{}]))/g)
-    .map(([value, shift]) => [value.replace(/[{}]/g, ''), shift]);
+  return text ? [[text, 0]] : [];
 }
 
 export function labelTex(text, style, font) {
@@ -151,7 +164,7 @@ export function labelTex(text, style, font) {
   const { mathAlphabet } = schematicFonts[fontKey(font)];
   const upright = mathAlphabet || 'mathrm';
   const math = source => `\\(${mathAlphabet ? `\\${mathAlphabet}{${source}}` : source}\\)`;
-  if (style === 'latex') return math(latexMath(text, upright));
+  if (style === 'latex') return math(mathTex(parseLatex(text), upright));
   const seen = new Set();
   const parts = splitScripts(normalizeSimple(text).replace(/\s*=\s*/g, '='), simpleScripts).map(([value, shift]) => {
     const tokens = value.match(/[µμ](?:[A-Za-z]+|Ω)?|[A-Za-z]+|\s+|./g) ?? [];

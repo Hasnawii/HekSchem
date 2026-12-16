@@ -1,6 +1,6 @@
 import { svg } from './dom.js';
 import { embeddedFontStyle, encodedFont } from './fonts.js?v=7';
-import { drawingBounds, millimetresPerGridStep } from './render.js?v=9';
+import { drawingBounds, millimetresPerGridStep } from './render.js?v=10';
 
 const pointsPerMillimetre = 72 / 25.4;
 
@@ -95,7 +95,7 @@ export async function exportPdf(drawing, filename, font) {
     if (data) {
       addFont(pdf, font, data);
       const glyphs = pdf.getFont().metadata;
-      const needsFallback = labels.some(label =>
+      const needsFallback = labels.some(label => label.querySelector('[font-weight], [font-style], [font-family]') ||
         [...label.textContent].some(character => !/\s/.test(character) &&
           (character.length > 1 || !glyphs.characterToGlyph(character.codePointAt(0)))));
       if (needsFallback) {
