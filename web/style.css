@@ -83,9 +83,11 @@ svg { display: inline-block; }
   stroke-linejoin: round; stroke-linecap: round; flex: none;
 }
 .button .caret { width: 12px; height: 12px; }
-.titlebar { display: flex; align-items: center; min-height: 33px; flex: none; gap: 8px; padding: 0 10px;
+.titlebar { display: flex; align-items: center; min-height: 36px; flex: none; gap: 10px; padding: 0 10px;
   border-bottom: 1px solid var(--border); background: var(--surface); }
-.editor-name { font-size: 15px; font-weight: 600; white-space: nowrap; }
+.editor-name { display: block; flex: none; width: auto; height: 18px; }
+.editor-name .schem { fill: var(--ink); }
+.editor-name .hek { fill: var(--selection-ink); }
 #drafts { background: transparent; font-size: 12px; color: var(--muted); }
 #drafts:hover { background: var(--hover); }
 #draft-dialog { width: 390px; }
@@ -228,6 +230,8 @@ kbd { border: 1px solid var(--border); padding: 1px 3px; border-radius: 3px; }
   .toolbar-tools :is(.button, .icon-button) { min-width: 44px; min-height: 44px; }
 }
 @media (max-width: 660px) {
+  .titlebar { padding-right: 120px; }
+  #drafts { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .toolbar-tools { gap: 3px; }
   .toolbar-tools .tool-group { display: contents; }
   .toolbar-tools .tool-label { display: none; }

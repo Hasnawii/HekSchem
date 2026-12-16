@@ -13,6 +13,7 @@ const root = fileURLToPath(new URL(site, import.meta.url));
 const contentTypes = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.ttf': 'font/ttf',
+  '.svg': 'image/svg+xml', '.png': 'image/png',
 };
 const server = createServer(async (request, response) => {
   const { pathname } = new URL(request.url, 'http://localhost');
@@ -154,6 +155,30 @@ test('cancelling a new project keeps edits and undo restores the saved state', a
   assert.equal(await dirty.isVisible(), false);
   await page.keyboard.press('Control+s');
   await page.getByRole('textbox', { name: 'File name' }).waitFor();
+});
+
+test('the outlined wordmark follows the editor theme and the browser icons load', async () => {
+  const wordmark = page.getByRole('img', { name: 'SchemHek', exact: true });
+  const colors = () => wordmark.locator('path').evaluateAll(paths => paths.map(path => getComputedStyle(path).fill));
+  assert.deepEqual(await colors(), ['rgb(32, 32, 32)', 'rgb(0, 104, 84)']);
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.getByRole('button', { name: 'Dark mode' }).click();
+  assert.deepEqual(await colors(), ['rgb(237, 235, 232)', 'rgb(114, 227, 200)']);
+  const logoBox = await wordmark.boundingBox();
+  const draftBox = await page.getByRole('button', { name: 'Drafts', exact: true }).boundingBox();
+  const themeBox = await page.getByRole('button', { name: 'Dark mode' }).boundingBox();
+  assert(logoBox.height >= 18 && logoBox.width >= 72);
+  assert(logoBox.x + logoBox.width < draftBox.x && draftBox.x + draftBox.width < themeBox.x);
+
+  const icons = await page.locator('link[rel="icon"], link[rel="apple-touch-icon"]')
+    .evaluateAll(links => links.map(link => link.href));
+  assert.equal(icons.length, 3);
+  for (const url of icons) {
+    const result = await page.request.get(url);
+    assert.equal(result.status(), 200, url);
+    assert.match(result.headers()['content-type'], /^image\//);
+  }
 });
 
 test('Space drags the view, switches wire elbows, and Backspace respects text editing', async () => {

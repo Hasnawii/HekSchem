@@ -1,2 +1,4 @@
 # Preserve the upstream files byte for byte, including their whitespace.
 web/vendor/* -text -whitespace
+brand/fonts/* -text -whitespace
+brand/OFL.txt -text -whitespace

@@ -22,4 +22,5 @@ for (const [name, source] of sources) {
   await writeFile(`dist/${name}`, versioned);
 }
 await cp('web/vendor', 'dist/vendor', { recursive: true });
+await cp('web/brand', 'dist/brand', { recursive: true });
 await copyFile('LICENSE', 'dist/LICENSE.txt');
