@@ -23,4 +23,5 @@ for (const [name, source] of sources) {
 }
 await cp('web/vendor', 'dist/vendor', { recursive: true });
 await cp('web/brand', 'dist/brand', { recursive: true });
+await copyFile('brand/github-social-preview.png', 'dist/brand/github-social-preview.png');
 await copyFile('LICENSE', 'dist/LICENSE.txt');

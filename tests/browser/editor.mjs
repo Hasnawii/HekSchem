@@ -181,6 +181,27 @@ test('the outlined wordmark follows the editor theme and the browser icons load'
   }
 });
 
+test('sharing the editor points to the deployed brand image', async () => {
+  const openGraph = property => page.locator(`meta[property="og:${property}"]`).getAttribute('content');
+  const editor = new URL(await openGraph('url'));
+  const image = new URL(await openGraph('image'));
+  assert.equal(editor.protocol, 'https:');
+  assert.equal(image.origin, editor.origin);
+  assert(image.pathname.startsWith(editor.pathname));
+  assert.equal(await page.locator('meta[name="twitter:card"]').getAttribute('content'), 'summary_large_image');
+
+  if (process.env.SCHEMHEK_SITE === 'dist') {
+    const path = image.pathname.slice(editor.pathname.length);
+    const response = await page.request.get(new URL(path, page.url()).href);
+    assert.equal(response.status(), 200);
+    assert.match(response.headers()['content-type'], /^image\/png\b/);
+    const png = await response.body();
+    assert.deepEqual(png, await readFile(new URL('../../brand/github-social-preview.png', import.meta.url)));
+    assert.equal(png.readUInt32BE(16), Number(await openGraph('image:width')));
+    assert.equal(png.readUInt32BE(20), Number(await openGraph('image:height')));
+  }
+});
+
 test('Space drags the view, switches wire elbows, and Backspace respects text editing', async () => {
   await place('resistor', 0, 0);
   const canvas = page.locator('#canvas');
